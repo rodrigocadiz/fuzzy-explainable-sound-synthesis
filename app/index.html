@@ -44,6 +44,7 @@ footer { margin-top: 34px; color: var(--muted); font-size: 14px; } a { color: va
 <label class="top" for="text">Description of the sound</label>
 <div id="ask"><textarea id="text" rows="2" spellcheck="false"></textarea><button id="play">Play</button></div>
 <select id="examples" aria-label="Examples"><option value="">Examples</option></select>
+<p class="note" id="vocab">This page recognizes only the sixteen words of the vocabulary and a few synonyms: hollow, nasal, metallic, fused, swarming, pulsing, shimmering, airy, grainy, sparse, scattered, drifting, aligned, gathered, agitated, calm. Words such as &ldquo;then&rdquo; divide the description into stages. For descriptions that do not use these words, read by a language model, see the <a href="../index.html">listening examples</a>.</p>
 <p id="msgLine"><span id="msg" role="status" aria-live="polite"></span> <button class="link" id="undo" hidden>Return to the description</button></p>
 
 <canvas id="graph" tabindex="0" role="slider" aria-label="Playback position in seconds" aria-valuemin="0"></canvas>
