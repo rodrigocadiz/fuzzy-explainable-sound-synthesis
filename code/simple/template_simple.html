@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</title>
+<meta name="description" content="Sound synthesis from a verbal description by means of fuzzy rules, without recordings or training.">
+<style>
+:root { --ink: #1c2422; --muted: #5f6a66; --line: #d3d8d4; --accent: #0d6b6e; --soft: #eef3f2; --warn: #a3470f; color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 920px; padding: 28px 20px 40px; background: #fff; color: var(--ink); font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; font-weight: 600; }
+h2 { font-size: 17px; margin: 26px 0 8px; font-weight: 600; }
+p { margin: 0 0 14px; } .note { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
+button, select, textarea { font: inherit; color: var(--ink); background: #fff; border: 1px solid #aab3af; border-radius: 6px; padding: 9px 12px; }
+button, select { cursor: pointer; } button:hover, select:hover { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.top { display: block; font-weight: 600; margin-bottom: 5px; }
+#ask { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; }
+textarea { resize: none; line-height: 1.35; }
+#play { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#examples { width: 100%; margin-top: 8px; font-size: 15px; }
+#msgLine { margin: 10px 0 0; min-height: 24px; font-size: 15px; } #undo { font-size: 15px; } #msg.warn { color: var(--warn); }
+canvas { display: block; width: 100%; height: 380px; margin-top: 14px; cursor: pointer; touch-action: manipulation; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: 14px; }
+table { border-collapse: collapse; font-size: 14px; margin-top: 8px; width: 100%; } th, td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); font-weight: 400; } th { color: var(--muted); }
+#why details { border-top: 1px solid var(--line); padding: 9px 0; } #why details:last-child { border-bottom: 1px solid var(--line); }
+#why summary, #adjust > summary { cursor: pointer; } #why b { font-weight: 600; }
+#why ul { margin: 6px 0 0; padding-left: 34px; font-size: 14px; color: var(--muted); }
+#adjust { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 14px; } #adjust > summary { font-weight: 600; font-size: 17px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 4px 28px; }
+.ctl { display: grid; grid-template-columns: 90px minmax(0, 1fr) 54px; gap: 8px; align-items: center; font-size: 15px; } .ctl output { text-align: right; color: var(--muted); font-size: 14px; } .ctl select { grid-column: 2 / 4; padding: 5px 8px; font-size: 15px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+#tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; } #tabs button { padding: 5px 12px; font-size: 15px; } #tabs button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); }
+#rules { list-style: none; padding: 0; margin: 6px 0; font-size: 14px; } #rules li { padding: 3px 0; } #rules label { display: flex; gap: 8px; align-items: baseline; }
+footer { margin-top: 34px; color: var(--muted); font-size: 14px; } a { color: var(--accent); } [hidden] { display: none !important; }
+@media (max-width: 560px) { body { padding: 18px 12px 30px; } h1 { font-size: 21px; } canvas { height: 320px; } }
+</style>
+</head>
+<body>
+<h1>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</h1>
+<p>This system synthesizes sound from a verbal description. The description is divided into stages, each associated with one or more timbre words, and each stage is converted into a set of fuzzy rules. The rules control the frequency, level and stereo position of a group of particles, which are either sinusoidal partials or streams of grains. The system uses no recordings and requires no training.</p>
+
+<label class="top" for="text">Description of the sound</label>
+<div id="ask"><textarea id="text" rows="2" spellcheck="false"></textarea><button id="play">Play</button></div>
+<select id="examples" aria-label="Examples"><option value="">Examples</option></select>
+<p id="msgLine"><span id="msg" role="status" aria-live="polite"></span> <button class="link" id="undo" hidden>Return to the description</button></p>
+
+<canvas id="graph" tabindex="0" role="slider" aria-label="Playback position in seconds" aria-valuemin="0"></canvas>
+<p class="note"><span id="legend"></span> Click on the graph to move to another moment. <button class="link" id="check">Compare the sound with the stages</button></p>
+<div id="checkOut" aria-live="polite"></div>
+
+<h2 id="whyTitle">Active rules</h2>
+<div id="why"></div>
+
+<details id="adjust"><summary>Adjust</summary>
+  <h2>Words in each stage</h2>
+  <div id="tabs" role="group" aria-label="Stage"></div>
+  <div class="grid" id="words"></div>
+  <h2>Sound</h2>
+  <div class="grid">
+    <div class="ctl"><label for="pitch">Pitch</label><input id="pitch" type="range" min="40" max="440" step="1" value="110"><output id="pitchO"></output></div>
+    <div class="ctl"><label for="loud">Loudness</label><input id="loud" type="range" min="0" max="1" step="0.01" value="0.6"><output id="loudO"></output></div>
+    <div class="ctl"><label for="dur">Duration</label><select id="dur"></select></div>
+    <div class="ctl"><label for="eng">Particles</label><select id="eng"><option value="additive">sinusoidal partials</option><option value="granular">streams of grains</option></select></div>
+  </div>
+  <h2>All rules</h2>
+  <p class="note">Clear a rule to hear the sound without it.</p>
+  <ul id="rules"></ul>
+</details>
+<footer>Rodrigo F. C&aacute;diz, Pontificia Universidad Cat&oacute;lica de Chile. The research version, with the optional language model, the tuning and the benchmark, is available <a href="research.html">here</a>.</footer>
+
+<script id="dsp">
+/*__CORE__*/
+/*__MEASURES__*/
+/*__TUNE__*/
+/*__LLM__*/
+</script>
+<script>
+const $ = id => document.getElementById(id);
+// One plain statement per word: what its rules do to the particles
+const PLAIN = {
+  hollow: 'the even harmonics are attenuated and the odd ones are kept', nasal: 'partials near a vowel formant are raised and the others are attenuated',
+  metallic: 'the middle and high partials move above their harmonic frequencies', fused: 'all partials follow the same vibrato', swarming: 'each partial moves up and down in frequency on its own',
+  pulsing: 'all partials get louder and softer together', shimmering: 'each partial gets louder and softer on its own', airy: 'the middle and high partials spread into noise',
+  grainy: 'the grains become very short', sparse: 'fewer grains are produced', scattered: 'the grains start at irregular times and spread in frequency',
+  drifting: 'each particle travels on its own through frequency and stereo position', aligned: 'each particle takes the direction of its neighbours', gathered: 'the particles move toward one another and form groups',
+  agitated: 'each particle is pushed at random', calm: 'the particles slow down and return to their harmonic frequencies'
+};
+const EXAMPLES = ['I want a sound that starts chaotic, then calms down and then simply disappears', 'a hollow tone that slowly becomes metallic', 'it starts as an ordered flock and gradually falls apart into disorder', 'it begins pulsing and ends airy', 'a cloud of tiny grains, sparse and scattered'];
+const S = { plan: null, rules: [], words: {}, off: {}, out: null, read: '', stage: 0, pos: 0 };      // the present description, its rules, and the rendered sound
+
+// ---------- the engine, in a worker so that the page stays responsive
+let worker = null, job = 0; const waiting = {};
+try {
+  worker = new Worker(URL.createObjectURL(new Blob([$('dsp').textContent + '\nonmessage = e => { const m = e.data; postMessage({ id: m.id, r: m.kind === "check" ? ftStages(m.cfg, m.plan) : fpRenderOffline(m.cfg, m.seconds, { settle: 0 }) }); };'], { type: 'application/javascript' })));
+  worker.onmessage = e => { waiting[e.data.id](e.data.r); delete waiting[e.data.id]; };
+} catch (err) { worker = null; }
+function run(m) { return new Promise(ok => { m.id = ++job; if (worker) { waiting[m.id] = ok; worker.postMessage(m); } else setTimeout(() => ok(m.kind === 'check' ? ftStages(m.cfg, m.plan) : fpRenderOffline(m.cfg, m.seconds, { settle: 0 })), 20); }); }
+const config = () => ({ seed: 1, pitch: +$('pitch').value, particles: 24, level: 0.5, rules: S.rules, words: S.words, ruleOn: Object.fromEntries(Object.keys(S.off).map(k => [k, false])) });
+
+// ---------- description -> stages -> rules
+function say(t, warn) { $('undo').hidden = true; $('msg').textContent = t; $('msg').classList.toggle('warn', !!warn); }
+function read(text) {
+  let plan = flPlanRead(text);
+  if (!plan) {
+    const w = flWordsOnly(text), words = {}; for (const k in w) if (w[k] > 0) words[k] = w[k];
+    const names = Object.keys(words); if (!names.length) return null;
+    plan = { engine: names.some(k => FP_GRAIN_WORDS.includes(k)) || /\bgrain/i.test(text) ? 'granular' : 'additive', duration: names.some(k => FP_FLOCK_WORDS.includes(k)) ? 16 : 8, stages: [{ name: names.join(', '), share: 1, words, arrive: 'gradual', loud: 'full' }] };
+  }
+  return plan;
+}
+function compile() {
+  const P = flPlanRules(S.plan); S.rules = P.rules; S.words = P.words;
+  if (S.plan.stages.length === 1) S.rules = S.rules.concat(FP_RULES.filter(r => r.word === 'shape'));      // a single state still needs a beginning and an end
+}
+let version = 0;
+async function render() {                 // renders the present stages; the newest request wins
+  const v = ++version; compile(); drawAdjust(); $('checkOut').textContent = '';
+  const c = config(), T = S.plan.duration; Object.assign(c, { engine: S.plan.engine, mode: 'finite', timeSpan: T, stages: S.plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })) });
+  const o = await run({ kind: 'render', cfg: c, seconds: T }); if (v !== version) return false;
+  let peak = 0; for (let i = 0; i < o.L.length; i++) peak = Math.max(peak, Math.abs(o.L[i]), Math.abs(o.R[i]));
+  $('legend').textContent = S.plan.engine === 'granular' ? 'Each dash is one grain, at its frequency; darker dashes are louder.' : 'Each line is the frequency of one particle; darker lines are louder.';
+  o.T = T; o.peak = peak || 1; S.out = o; paint(); show(); return true;
+}
+function describe() {
+  const st = S.plan.stages, many = st.length > 1;
+  say((many ? 'Read as ' + st.length + ' stages. ' : 'Read as one stage. ') + 'Only the words that the system recognizes are used.' + flPlanWarnings(S.plan).map(w => ' ' + w).join(''));
+}
+async function load(text) {
+  const plan = read(text);
+  if (!plan) { say('No recognized word was found. The system recognizes: ' + FP_WORDS.join(', ') + ', and some synonyms.', true); return false; }
+  S.plan = plan; S.read = text; S.off = {}; S.stage = 0; S.pos = 0; say('Computing the sound...'); const ok = await render(); if (ok) describe(); return ok;
+}
+
+// ---------- playback
+let ctx = null, gain = null, src = null, t0 = 0;
+const gainOf = () => Math.min(+$('loud').value * 2, 0.95 / (S.out ? S.out.peak : 1));
+function stop() { if (src) { src.onended = null; try { gain.gain.setTargetAtTime(0, ctx.currentTime, 0.008); src.stop(ctx.currentTime + 0.05); } catch (e) {} src = null; } $('play').textContent = 'Play'; }
+function startAt(pos) {
+  stop(); const o = S.out, b = ctx.createBuffer(2, o.L.length, o.sr); b.copyToChannel(o.L, 0); b.copyToChannel(o.R, 1);
+  gain = ctx.createGain(); gain.gain.setValueAtTime(0, ctx.currentTime); gain.gain.linearRampToValueAtTime(gainOf(), ctx.currentTime + 0.02); gain.connect(ctx.destination);
+  const end = ctx.currentTime + o.T - pos; if (o.T - pos > 0.1) { gain.gain.setValueAtTime(gainOf(), end - 0.04); gain.gain.linearRampToValueAtTime(0, end); }
+  src = ctx.createBufferSource(); src.buffer = b; src.connect(gain); src.start(0, pos); t0 = ctx.currentTime - pos; const me = src;
+  src.onended = () => { if (src === me) { src = null; S.pos = 0; $('play').textContent = 'Play'; show(); } };
+  $('play').textContent = 'Stop'; requestAnimationFrame(tick);
+}
+function tick() { if (!src) return; S.pos = Math.min(S.out.T, Math.max(0, ctx.currentTime - t0)); show(); requestAnimationFrame(tick); }
+function audio() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); return ctx.resume(); }
+async function play() {
+  if (src) { stop(); return; }
+  const text = $('text').value.trim(); let ready = audio();         // must start inside the click
+  if (text !== S.read) { if (!await load(text)) return; } else if (!S.out) return;
+  try { await ready; } catch (e) { say('The browser did not allow the sound to start.', true); return; }
+  if (S.pos >= S.out.T - 0.05) S.pos = 0; startAt(S.pos);
+}
+$('play').addEventListener('click', play);
+$('undo').addEventListener('click', () => { stop(); $('pitch').value = 110; $('pitchO').textContent = '110 Hz'; load(S.read); });
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); stop(); play(); } });
+for (const t of EXAMPLES) $('examples').add(new Option(t, t));
+$('examples').addEventListener('change', e => { const t = e.target.value; if (!t) return; stop(); S.pos = 0; $('text').value = t; e.target.value = ''; play(); });
+$('loud').addEventListener('input', () => { $('loudO').textContent = Math.round(100 * $('loud').value) + ' %'; if (src) { gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setTargetAtTime(gainOf(), ctx.currentTime, 0.02); } });
+
+// ---------- the graph: frequency against time, stages as bands
+const cv = $('graph'), layer = document.createElement('canvas'), PAD = { l: 62, r: 8, t: 46, b: 44 }, F0 = 50; let F1 = 5000;
+let W = 0, H = 0, dpr = 1;
+const X = t => PAD.l + (W - PAD.l - PAD.r) * t / S.out.T, Y = f => PAD.t + (H - PAD.t - PAD.b) * (1 - Math.log(f / F0) / Math.log(F1 / F0));
+function fit(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + '...').width > w) s = s.slice(0, -1); return s.length > 1 ? s + '...' : ''; }
+function paint() {
+  if (!S.out) return; dpr = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; for (const c of [cv, layer]) { c.width = W * dpr; c.height = H * dpr; }
+  const g = layer.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); const o = S.out, tr = o.trace, bottom = H - PAD.b; F1 = 1500; for (const f of tr.f) for (const v of f) if (v * 1.25 > F1) F1 = v * 1.25;
+  let at = 0; S.plan.stages.forEach((x, k) => { const a = X(at * o.T); at += x.share; const b = X(at * o.T); g.fillStyle = k % 2 ? '#f7f9f8' : '#eaf0ee'; g.fillRect(a, 0, b - a, bottom);
+    g.textAlign = 'left'; g.fillStyle = '#1c2422'; g.font = '600 14px Helvetica, Arial, sans-serif'; g.fillText(fit(g, S.plan.stages.length > 1 ? (k + 1) + '. ' + x.name : x.name, b - a - 12), a + 6, 18);
+    const w = x.loud === 'silent' ? 'silence' : FP_WORDS.filter(q => x.words[q] > 0).join(', '); if (S.plan.stages.length === 1 && w === x.name) return; g.fillStyle = '#5f6a66'; g.font = '13px Helvetica, Arial, sans-serif'; g.fillText(fit(g, w || 'plain', b - a - 12), a + 6, 36); });
+  g.font = '13px Helvetica, Arial, sans-serif'; g.fillStyle = '#5f6a66'; g.strokeStyle = '#d3d8d4'; g.lineWidth = 1; g.textAlign = 'right';
+  for (const f of [100, 200, 500, 1000, 2000, 5000, 10000]) { if (f > F1) break; g.beginPath(); g.moveTo(PAD.l, Y(f)); g.lineTo(W - PAD.r, Y(f)); g.stroke(); g.fillText(f.toLocaleString('en'), PAD.l - 6, Y(f) + 4); }
+  g.textAlign = 'center'; const step = o.T <= 4 ? 1 : o.T <= 8 ? 2 : o.T <= 16 ? 4 : o.T <= 32 ? 8 : 10; for (let t = 0; t <= o.T + 0.01; t += step) g.fillText(t, Math.min(W - 12, X(t)), bottom + 17);
+  g.fillText('Time (s)', (PAD.l + W) / 2, H - 6); g.save(); g.translate(13, (PAD.t + bottom) / 2); g.rotate(-Math.PI / 2); g.fillText('Frequency (Hz)', 0, 0); g.restore();
+  // lines: one point per pixel; darkness is the level relative to the loudest particle, over 50 dB
+  let top = 1e-9; for (const a of tr.a) for (const v of a) if (v > top) top = v;
+  const n = tr.t.length, hop = Math.max(1, Math.floor(n / ((W - PAD.l) * 1.2))), N = tr.f[0].length; g.lineCap = 'round';
+  g.save(); g.beginPath(); g.rect(PAD.l, PAD.t, W - PAD.l - PAD.r, bottom - PAD.t); g.clip();
+  const lg = tr.grain && tr.grain.log;
+  if (S.plan.engine === 'granular' && lg) for (let q = 0; q < lg.length; q += 4) {        // every grain is a dash: its start, its length, its frequency
+    const t = lg[q], i = lg[q + 1], j = Math.min(n - 1, Math.round(t * tr.rate)), db = 20 * Math.log10(tr.a[j][i] / top + 1e-9); if (db < -50) continue; const f = tr.f[j][i] * Math.pow(2, lg[q + 2] / 1200);
+    g.strokeStyle = 'rgba(13,85,88,' + (0.15 + 0.85 * (1 + db / 50) ** 1.5).toFixed(3) + ')'; g.lineWidth = 1.6; g.lineCap = 'butt'; g.beginPath(); g.moveTo(X(t), Y(f)); g.lineTo(Math.max(X(t) + 1.5, X(t + lg[q + 3] / o.sr)), Y(f)); g.stroke(); }
+  else for (let i = 0; i < N; i++) for (let j = hop; j < n; j += hop) { let lv = 0; for (let q = j - hop; q <= j; q++) lv = Math.max(lv, tr.a[q][i]); const db = 20 * Math.log10(lv / top + 1e-9); if (db < -50) continue;
+    const f = tr.f[j][i], e = tr.f[j - hop][i]; if (Math.abs(Math.log2(f / e)) > 1.5) continue;            // the axis closes on itself: no line across the graph
+    const band = tr.band[j][i]; g.strokeStyle = 'rgba(13,85,88,' + (0.12 + 0.88 * (1 + db / 50) ** 1.5).toFixed(3) + ')'; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(X(tr.t[j - hop]), Y(e)); g.lineTo(X(tr.t[j]), Y(f)); g.stroke();
+    if (band > 1) { const y1 = Y(f + band), y2 = Y(Math.max(F0, f - band)); g.fillStyle = 'rgba(13,85,88,' + (0.05 + 0.12 * (1 + db / 50)).toFixed(3) + ')'; g.fillRect(X(tr.t[j - hop]), y1, X(tr.t[j]) - X(tr.t[j - hop]), y2 - y1); } }
+  g.restore();
+}
+function seek(t) { S.pos = Math.max(0, Math.min(S.out.T - 0.01, t)); if (src) startAt(S.pos); else show(); }
+cv.addEventListener('click', e => { if (S.out) { const r = cv.getBoundingClientRect(); seek((e.clientX - r.left - PAD.l) / (W - PAD.l - PAD.r) * S.out.T); } });
+cv.addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d && S.out) { e.preventDefault(); seek(S.pos + d * S.out.T / 32); } });
+new ResizeObserver(() => { if (S.out && cv.clientWidth !== W) { paint(); show(); } }).observe(cv);
+
+// ---------- the explanation: the rules acting at the cursor
+function acting() {
+  const tr = S.out.trace, i = Math.round(S.pos * tr.rate), r0 = Math.max(0, i - 15), r1 = Math.min(tr.t.length - 1, i + 15), g = {};
+  S.rules.forEach((r, k) => { if (S.off[r.id]) return; let s = 0; for (let j = r0; j <= r1; j++) s += tr.fire[j][k]; s /= Math.max(1, r1 - r0 + 1); const key = (r.stage || 0) + r.word + (r.word === 'shape' ? r.id : ''); (g[key] = g[key] || { stage: r.stage, word: r.word, rules: [], s: 0 }).rules.push(r); g[key].s = Math.max(g[key].s, s); });
+  return Object.values(g).filter(x => x.s > 0.05).sort((a, b) => b.s - a.s).slice(0, 3).sort((a, b) => (a.stage || 9) - (b.stage || 9));
+}
+let shown = '', shownAt = 0;
+function show() {
+  const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(layer, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.strokeStyle = '#c0392b'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(S.pos), 0); g.lineTo(X(S.pos), H - PAD.b); g.stroke();
+  const now = performance.now(); if (src && now - shownAt < 200) return; shownAt = now; $('whyTitle').textContent = 'Active rules at ' + S.pos.toFixed(1) + ' s'; cv.setAttribute('aria-valuemax', S.out.T); cv.setAttribute('aria-valuenow', S.pos.toFixed(1));
+  const top = acting(), names = S.plan.stages.map(x => x.name), many = names.length > 1, key = version + top.map(x => x.stage + x.word + x.rules.length + x.rules[0].id).join(); if (key === shown) return; shown = key; const open = new Set([...document.querySelectorAll('#why details[open]')].map(d => d.dataset.w)); $('why').textContent = '';
+  for (const x of top) { const d = document.createElement('details'), s = document.createElement('summary'), b = document.createElement('b'), u = document.createElement('ul'); d.dataset.w = x.word; d.open = open.has(x.word);
+    if (x.word === 'shape') { const id = x.rules[0].id; b.textContent = x.stage ? (many ? 'Stage ' + x.stage + ', ' + names[x.stage - 1] : 'level') : id === 'E1' ? 'Beginning' : 'End'; s.append(b, ': ' + (x.stage ? (/silent/.test(x.rules[0].then) ? 'the sound falls silent.' : 'the sound gets softer.') : id === 'E1' ? 'the sound starts from silence.' : id === 'E2' ? 'the sound fades out.' : 'the high partials fade first.')); }
+    else { b.textContent = many ? 'Stage ' + x.stage + ', ' + x.word : x.word; s.append(b, ': ' + PLAIN[x.word] + '.'); }
+    for (const r of x.rules) { const li = document.createElement('li'); li.textContent = fpRuleText(r, names); u.appendChild(li); } d.append(s, u); $('why').appendChild(d); }
+  if (!top.length) { const p = document.createElement('p'); p.textContent = 'No rule is acting at this moment; the particles stay on their harmonic frequencies.'; $('why').appendChild(p); }
+}
+
+// ---------- comparison with the stages
+$('check').addEventListener('click', async () => {
+  if (!S.plan) return; const v = version, box = $('checkOut'); box.textContent = 'Measuring the sound...'; const r = await run({ kind: 'check', cfg: config(), plan: S.plan }); if (v !== version) return; box.textContent = '';
+  const p = document.createElement('p'); p.className = 'note'; p.textContent = (Number.isFinite(r.err) ? 'Mean error: ' + Math.round(100 * r.err) + ' % of the range of each word.' : '') + (r.order.n ? ' Changes between stages in the described direction: ' + r.order.ok + ' of ' + r.order.n + '.' : '') + r.level.list.map(q => ' Stage ' + q.stage + ' is ' + q.under.toFixed(0) + ' dB below the loudest stage.').join('') + ' Each word is measured in its own units.'; box.appendChild(p);
+  const t = document.createElement('table'), h = t.insertRow(); for (const c of ['Stage', 'Word', 'Target', 'Measured']) { const e = document.createElement('th'); e.textContent = c; h.appendChild(e); }
+  r.stages.forEach((s, k) => { if (s.loud !== 'silent') for (const w in s.words) { const q = t.insertRow(), m = s.words[w]; for (const c of [(k + 1) + '. ' + s.name, w + (m.asked > 0 ? '' : ' (not requested)'), m.target.toFixed(2), Number.isFinite(m.got) ? m.got.toFixed(2) : 'not measurable']) q.insertCell().textContent = c; } }); if (t.rows.length > 1) box.appendChild(t);
+});
+
+// ---------- adjust
+async function changed() { const was = !!src, pos = S.pos; stop(); say('Computing the sound...'); if (await render()) { S.pos = Math.min(pos, S.out.T - 0.05); say('Adjusted by hand.'); $('undo').hidden = false; if (was) startAt(S.pos); else show(); } }
+for (const w of FP_WORDS) { const d = document.createElement('div'); d.className = 'ctl'; d.title = PLAIN[w]; d.innerHTML = '<label for="w_' + w + '">' + w + '</label><input id="w_' + w + '" type="range" min="0" max="1" step="0.05"><output id="o_' + w + '"></output>'; $('words').appendChild(d);
+  $('w_' + w).addEventListener('input', e => { $('o_' + w).textContent = (+e.target.value).toFixed(2); });
+  $('w_' + w).addEventListener('change', e => { const v = +e.target.value, x = S.plan.stages[S.stage].words; if (v > 0) x[w] = v; else delete x[w]; if (v > 0 && FP_GRAIN_WORDS.includes(w)) S.plan.engine = 'granular'; changed(); }); }
+for (const s of [4, 8, 16, 32, 60]) $('dur').add(new Option(s + ' s', s));
+$('dur').addEventListener('change', e => { S.plan.duration = +e.target.value; S.pos = 0; changed(); });
+$('eng').addEventListener('change', e => { S.plan.engine = e.target.value; changed(); });
+$('pitch').addEventListener('input', () => { $('pitchO').textContent = $('pitch').value + ' Hz'; }); $('pitch').addEventListener('change', changed);
+function drawAdjust() {
+  const P = S.plan, names = P.stages.map(x => x.name); S.stage = Math.min(S.stage, names.length - 1); $('tabs').textContent = ''; $('tabs').hidden = names.length < 2;
+  names.forEach((n, k) => { const b = document.createElement('button'); b.textContent = (k + 1) + '. ' + n; b.setAttribute('aria-pressed', k === S.stage); b.addEventListener('click', () => { S.stage = k; drawAdjust(); }); $('tabs').appendChild(b); });
+  for (const w of FP_WORDS) { const v = P.stages[S.stage].words[w] || 0; $('w_' + w).value = v; $('o_' + w).textContent = v.toFixed(2); }
+  $('dur').value = P.duration; $('eng').value = P.engine; $('rules').textContent = '';
+  for (const r of S.rules) { const li = document.createElement('li'), l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = !S.off[r.id]; c.addEventListener('change', () => { if (c.checked) delete S.off[r.id]; else S.off[r.id] = true; changed(); }); l.append(c, fpRuleText(r, names)); li.appendChild(l); $('rules').appendChild(li); }
+}
+$('pitchO').textContent = '110 Hz'; $('loudO').textContent = '60 %';
+$('text').value = EXAMPLES[0]; load(EXAMPLES[0]);
+</script>
+</body>
+</html>

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions: listening examples</title>
+<style>
+:root { --ink: #1c2422; --muted: #5f6a66; --line: #d3d8d4; --accent: #0d6b6e; --soft: #eef3f2; --warn: #a3470f; color-scheme: light; }
+* { box-sizing: border-box; } body { margin: 0 auto; max-width: 860px; padding: 28px 20px 48px; background: #fff; color: var(--ink); font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; font-weight: 600; } h2 { font-size: 18px; margin: 30px 0 8px; font-weight: 600; } h3 { font-size: 17px; margin: 0 0 10px; font-weight: 600; line-height: 1.35; }
+p { margin: 0 0 12px; } .note { color: var(--muted); font-size: 14px; margin: 8px 0 0; } .lab { font-size: 14px; color: var(--muted); margin: 0 0 4px; } .warn { color: var(--warn); }
+ol.steps { margin: 0 0 12px; padding-left: 22px; } ol.steps li { margin-bottom: 4px; }
+article { border-top: 1px solid var(--line); padding: 20px 0 18px; }
+.plan { display: flex; gap: 4px; margin-bottom: 10px; } .stage { background: var(--soft); border-left: 3px solid var(--accent); padding: 8px 10px; min-width: 0; }
+.stage b { display: block; font-weight: 600; } .when { display: block; font-size: 13px; color: var(--muted); } .means { display: block; font-size: 13px; color: var(--muted); margin-top: 3px; }
+audio { display: block; width: 100%; margin: 6px 0; } details { font-size: 14px; margin-top: 6px; } summary { cursor: pointer; color: var(--accent); } details ul { margin: 6px 0 0; padding-left: 22px; color: var(--muted); }
+footer { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--muted); font-size: 14px; } a { color: var(--accent); }
+@media (max-width: 560px) { body { padding: 18px 12px 36px; } h1 { font-size: 21px; } .plan { flex-direction: column; } }
+</style></head><body>
+<h1>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</h1>
+<p>Listening examples for the article by Rodrigo F. C&aacute;diz. Each example shows the three steps of the method:</p>
+<ol class="steps"><li>A verbal description of a sound. None of these descriptions uses a word of the system's vocabulary.</li>
+<li>The plan of stages that a general-purpose language model wrote for it, in the sixteen words of the vocabulary. The model was not trained for this task.</li>
+<li>The sound, produced by hand-written fuzzy rules that the plan selects. The rules control the frequency, level and stereo position of 24 particles, which are sinusoidal partials or streams of grains. No recordings are used.</li></ol>
+<p>The sound of the system when no word is asked is a plain harmonic tone. It is the reference against which every example can be compared:</p>
+<audio controls preload="none" src="audio/plain.mp3"></audio>
+<p class="note">Headphones or loudspeakers are recommended: several examples use the stereo field and low levels. The examples that change over time last 16 seconds.</p>
+<h2>Examples</h2>
+<article><h3>1. &ldquo;a square-wave kind of tone, with only the odd harmonics&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:1"><span class="when">One stage, 8 s</span><b>very hollow</b><span class="means">hollow: the even harmonics are attenuated and the odd ones are kept</span></div></div>
+<audio controls preload="none" src="audio/t01.mp3"></audio>
+<details><summary>The 2 fuzzy rules that this plan selects</summary><ul><li>IF you want hollow AND the sound is in stage 1 AND my slot is even THEN it fades</li><li>IF you want hollow AND the sound is in stage 1 AND my slot is odd THEN it grows a little</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>2. &ldquo;the overtones are out of tune with each other, like a gong&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:1"><span class="when">One stage, 8 s</span><b>metallic</b><span class="means">metallic: the middle and high partials move above their harmonic frequencies</span></div></div>
+<audio controls preload="none" src="audio/t03.mp3"></audio>
+<details><summary>The 2 fuzzy rules that this plan selects</summary><ul><li>IF you want metallic (0.75) AND the sound is in stage 1 AND my register is high THEN it moves well above its harmonic</li><li>IF you want metallic (0.75) AND the sound is in stage 1 AND my register is middle THEN it moves slightly above its harmonic</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>3. &ldquo;a choir in which nobody quite agrees on the pitch&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:1"><span class="when">One stage, 8 s</span><b>swarming</b><span class="means">swarming: each partial moves up and down in frequency on its own</span></div></div>
+<audio controls preload="none" src="audio/t05.mp3"></audio>
+<details><summary>The 3 fuzzy rules that this plan selects</summary><ul><li>IF you want swarming (0.75) AND the sound is in stage 1 AND the own clock is high THEN it bends up</li><li>IF you want swarming (0.75) AND the sound is in stage 1 AND the own clock is low THEN it bends down</li><li>IF you want swarming (0.75) AND the sound is in stage 1 AND the influence of the cloud on me is high THEN its charge moves away from the cloud</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds aligned.</p></article>
+<article><h3>4. &ldquo;a flute played with far too much breath&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:1"><span class="when">One stage, 8 s</span><b>very airy</b><span class="means">airy: the middle and high partials spread into noise</span></div></div>
+<audio controls preload="none" src="audio/t08.mp3"></audio>
+<details><summary>The 4 fuzzy rules that this plan selects</summary><ul><li>IF you want airy AND the sound is in stage 1 AND my register is high THEN it becomes restless</li><li>IF you want airy AND the sound is in stage 1 AND my register is middle THEN it becomes somewhat restless</li><li>IF you want airy AND the sound is in stage 1 AND my register is high THEN it spreads into a band of noise</li><li>IF you want airy AND the sound is in stage 1 AND my register is middle THEN it spreads somewhat into noise</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds airy.</p></article>
+<article><h3>5. &ldquo;a Geiger counter going wild, clicks at random times and random pitches&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:1"><span class="when">One stage, 8 s</span><b>very scattered</b><span class="means">scattered: the grains start at irregular times and spread in frequency</span></div></div>
+<audio controls preload="none" src="audio/t12.mp3"></audio>
+<details><summary>The 3 fuzzy rules that this plan selects</summary><ul><li>IF you want scattered AND the sound is in stage 1 THEN its grains come at irregular times</li><li>IF you want scattered AND the sound is in stage 1 AND my register is middle THEN its grains scatter a little in pitch</li><li>IF you want scattered AND the sound is in stage 1 AND my register is high THEN its grains scatter in pitch</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>6. &ldquo;the voices move like a school of fish, all turning the same way&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:1"><span class="when">One stage, 16 s</span><b>very aligned</b><span class="means">aligned: each particle takes the direction of its neighbours</span></div></div>
+<audio controls preload="none" src="audio/t15.mp3"></audio>
+<details><summary>The 3 fuzzy rules that this plan selects</summary><ul><li>IF you want aligned AND the sound is in stage 1 AND I move slowly THEN it speeds up</li><li>IF you want aligned AND the sound is in stage 1 AND a neighbour is near THEN it takes the direction of its neighbours</li><li>IF you want aligned AND the sound is in stage 1 AND my charge is extreme (far left or far right) THEN it turns back toward the centre</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>7. &ldquo;it opens with a steady heartbeat in the loudness and finishes covered in sparkles&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:0.5"><span class="when">Stage 1, 8 s</span><b>pulsing</b><span class="means">pulsing: all partials get louder and softer together</span></div><div class="stage" style="flex:0.5"><span class="when">Stage 2, 8 s</span><b>shimmering</b><span class="means">shimmering: each partial gets louder and softer on its own</span></div></div>
+<audio controls preload="none" src="audio/t19.mp3"></audio>
+<details><summary>The 2 fuzzy rules that this plan selects</summary><ul><li>IF you want pulsing (0.75) AND the sound is in stage 1 (steady heartbeat) AND the pulse clock is low THEN it fades</li><li>IF you want shimmering (0.75) AND the sound is in stage 2 (covered in sparkles) AND the own fast clock is low THEN it fades</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>8. &ldquo;a singer's 'ee' through the nose that opens into the odd-harmonics sound of a square wave&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:0.5"><span class="when">Stage 1, 8 s</span><b>very nasal</b><span class="means">nasal: partials near a vowel formant are raised and the others are attenuated</span></div><div class="stage" style="flex:0.5"><span class="when">Stage 2, 8 s</span><b>hollow</b><span class="means">hollow: the even harmonics are attenuated and the odd ones are kept</span></div></div>
+<audio controls preload="none" src="audio/t23.mp3"></audio>
+<details><summary>The 4 fuzzy rules that this plan selects</summary><ul><li>IF you want nasal AND the sound is in stage 1 (nasal ee) AND a formant is near THEN it grows</li><li>IF you want nasal AND the sound is in stage 1 (nasal ee) AND a formant is far THEN it fades</li><li>IF you want hollow (0.75) AND the sound is in stage 2 (square wave) AND my slot is even THEN it fades</li><li>IF you want hollow (0.75) AND the sound is in stage 2 (square wave) AND my slot is odd THEN it grows a little</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>9. &ldquo;a buzz of very short blips that thins into a slow drip&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:0.5"><span class="when">Stage 1, 8 s</span><b>very grainy</b><span class="means">grainy: the grains become very short</span></div><div class="stage" style="flex:0.5"><span class="when">Stage 2, 8 s</span><b>very sparse</b><span class="means">sparse: fewer grains are produced</span></div></div>
+<audio controls preload="none" src="audio/t21.mp3"></audio>
+<details><summary>The 2 fuzzy rules that this plan selects</summary><ul><li>IF you want grainy AND the sound is in stage 1 (buzz of blips) THEN its grains get short</li><li>IF you want sparse AND the sound is in stage 2 (slow drip) THEN it gives fewer grains</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds grainy, sparse.</p></article>
+<article><h3>10. &ldquo;the lines stray apart for a while, then fall in behind one another and move as a single body&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:0.5"><span class="when">Stage 1, 8 s</span><b>drifting</b><span class="means">drifting: each particle travels on its own through frequency and stereo position</span></div><div class="stage" style="flex:0.5"><span class="when">Stage 2, 8 s</span><b>aligned</b><span class="means">aligned: each particle takes the direction of its neighbours</span></div></div>
+<audio controls preload="none" src="audio/t20.mp3"></audio>
+<details><summary>The 6 fuzzy rules that this plan selects</summary><ul><li>IF you want drifting (0.75) AND the sound is in stage 1 (stray apart) AND I move slowly THEN it speeds up</li><li>IF you want drifting (0.75) AND the sound is in stage 1 (stray apart) AND I move fast THEN it slows down</li><li>IF you want drifting (0.75) AND the sound is in stage 1 (stray apart) AND my charge is extreme (far left or far right) THEN it turns back toward the centre</li><li>IF you want aligned (0.75) AND the sound is in stage 2 (single body) AND I move slowly THEN it speeds up</li><li>IF you want aligned (0.75) AND the sound is in stage 2 (single body) AND a neighbour is near THEN it takes the direction of its neighbours</li><li>IF you want aligned (0.75) AND the sound is in stage 2 (single body) AND my charge is extreme (far left or far right) THEN it turns back toward the centre</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds no word in this description, so it gives the plain sound.</p></article>
+<article><h3>11. &ldquo;restless shaking that gradually settles until only a steady, ordinary tone is left&rdquo;</h3>
+<p class="lab">Plan written by the language model</p><div class="plan"><div class="stage" style="flex:0.6"><span class="when">Stage 1, 10 s</span><b>agitated</b><span class="means">agitated: each particle is pushed at random</span></div><div class="stage" style="flex:0.4"><span class="when">Stage 2, 6 s</span><b>very calm</b><span class="means">calm: the particles slow down and return to their harmonic frequencies</span></div></div>
+<audio controls preload="none" src="audio/t22.mp3"></audio>
+<details><summary>The 3 fuzzy rules that this plan selects</summary><ul><li>IF you want agitated (0.75) AND the sound is in stage 1 (restless shaking) THEN it is pushed at random</li><li>IF you want calm AND the sound is in stage 2 (steady tone) AND I move THEN it slows down</li><li>IF you want calm AND the sound is in stage 2 (steady tone) AND I am far from my harmonic THEN it returns toward its harmonic</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds agitated, calm.</p></article>
+<article><h3>12. &ldquo;a gong that slowly loses its detuning and ends as a breathy flute&rdquo;</h3>
+<p class="lab">Plan written by the language model <span class="warn">(not the reading that was expected: see the note)</span></p><div class="plan"><div class="stage" style="flex:0.4"><span class="when">Stage 1, 6 s</span><b>metallic</b><span class="means">metallic: the middle and high partials move above their harmonic frequencies</span></div><div class="stage" style="flex:0.4"><span class="when">Stage 2, 6 s</span><b>calm</b><span class="means">calm: the particles slow down and return to their harmonic frequencies</span></div><div class="stage" style="flex:0.2"><span class="when">Stage 3, 3 s</span><b>very airy</b><span class="means">airy: the middle and high partials spread into noise</span></div></div>
+<audio controls preload="none" src="audio/t18.mp3"></audio>
+<details><summary>The 8 fuzzy rules that this plan selects</summary><ul><li>IF you want metallic (0.75) AND the sound is in stage 1 (gong sound) AND my register is high THEN it moves well above its harmonic</li><li>IF you want metallic (0.75) AND the sound is in stage 1 (gong sound) AND my register is middle THEN it moves slightly above its harmonic</li><li>IF you want calm (0.75) AND the sound is in stage 2 (losing detuning) AND I move THEN it slows down</li><li>IF you want calm (0.75) AND the sound is in stage 2 (losing detuning) AND I am far from my harmonic THEN it returns toward its harmonic</li><li>IF you want airy AND the sound is in stage 3 (breathy flute) AND my register is high THEN it becomes restless</li><li>IF you want airy AND the sound is in stage 3 (breathy flute) AND my register is middle THEN it becomes somewhat restless</li><li>IF you want airy AND the sound is in stage 3 (breathy flute) AND my register is high THEN it spreads into a band of noise</li><li>IF you want airy AND the sound is in stage 3 (breathy flute) AND my register is middle THEN it spreads somewhat into noise</li></ul></details>
+<p class="note">Fixed word list, for comparison: finds airy. Expected reading: metallic, then airy. The model added a stage (<i>calm</i>) for &ldquo;loses its detuning&rdquo;. The error is visible in the plan, before any sound is made.</p></article>
+
+<footer><p>Language model: Qwen2.5 with 32.8 billion parameters, as published, temperature 0. The plans are shown exactly as the model wrote them. Sounds rendered at 110 Hz with 24 particles and rule strengths at 1, without tuning. One example is included in which the model did not read the description as expected.</p>
+<p><a href="app/index.html">Interactive version</a>: write a description, see the stages and the active rules, and change them.</p></footer>
+</body></html>

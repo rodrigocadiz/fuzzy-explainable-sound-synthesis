@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</title>
+<meta name="description" content="Sound synthesis from a verbal description by means of fuzzy rules, without recordings or training.">
+<style>
+:root { --ink: #1c2422; --muted: #5f6a66; --line: #d3d8d4; --accent: #0d6b6e; --soft: #eef3f2; --warn: #a3470f; color-scheme: light; }
+* { box-sizing: border-box; }
+body { margin: 0 auto; max-width: 920px; padding: 28px 20px 40px; background: #fff; color: var(--ink); font: 16px/1.5 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 0 10px; font-weight: 600; }
+h2 { font-size: 17px; margin: 26px 0 8px; font-weight: 600; }
+p { margin: 0 0 14px; } .note { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
+button, select, textarea { font: inherit; color: var(--ink); background: #fff; border: 1px solid #aab3af; border-radius: 6px; padding: 9px 12px; }
+button, select { cursor: pointer; } button:hover, select:hover { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.top { display: block; font-weight: 600; margin-bottom: 5px; }
+#ask { display: grid; grid-template-columns: minmax(0, 1fr) 104px; gap: 8px; }
+textarea { resize: none; line-height: 1.35; }
+#play { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+#examples { width: 100%; margin-top: 8px; font-size: 15px; }
+#msgLine { margin: 10px 0 0; min-height: 24px; font-size: 15px; } #undo { font-size: 15px; } #msg.warn { color: var(--warn); }
+canvas { display: block; width: 100%; height: 380px; margin-top: 14px; cursor: pointer; touch-action: manipulation; }
+.link { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: 14px; }
+table { border-collapse: collapse; font-size: 14px; margin-top: 8px; width: 100%; } th, td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); font-weight: 400; } th { color: var(--muted); }
+#why details { border-top: 1px solid var(--line); padding: 9px 0; } #why details:last-child { border-bottom: 1px solid var(--line); }
+#why summary, #adjust > summary { cursor: pointer; } #why b { font-weight: 600; }
+#why ul { margin: 6px 0 0; padding-left: 34px; font-size: 14px; color: var(--muted); }
+#adjust { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 14px; } #adjust > summary { font-weight: 600; font-size: 17px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 4px 28px; }
+.ctl { display: grid; grid-template-columns: 90px minmax(0, 1fr) 54px; gap: 8px; align-items: center; font-size: 15px; } .ctl output { text-align: right; color: var(--muted); font-size: 14px; } .ctl select { grid-column: 2 / 4; padding: 5px 8px; font-size: 15px; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+#tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; } #tabs button { padding: 5px 12px; font-size: 15px; } #tabs button[aria-pressed=true] { background: var(--soft); border-color: var(--accent); }
+#rules { list-style: none; padding: 0; margin: 6px 0; font-size: 14px; } #rules li { padding: 3px 0; } #rules label { display: flex; gap: 8px; align-items: baseline; }
+footer { margin-top: 34px; color: var(--muted); font-size: 14px; } a { color: var(--accent); } [hidden] { display: none !important; }
+@media (max-width: 560px) { body { padding: 18px 12px 30px; } h1 { font-size: 21px; } canvas { height: 320px; } }
+</style>
+</head>
+<body>
+<h1>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</h1>
+<p>This system synthesizes sound from a verbal description. The description is divided into stages, each associated with one or more timbre words, and each stage is converted into a set of fuzzy rules. The rules control the frequency, level and stereo position of a group of particles, which are either sinusoidal partials or streams of grains. The system uses no recordings and requires no training.</p>
+
+<label class="top" for="text">Description of the sound</label>
+<div id="ask"><textarea id="text" rows="2" spellcheck="false"></textarea><button id="play">Play</button></div>
+<select id="examples" aria-label="Examples"><option value="">Examples</option></select>
+<p id="msgLine"><span id="msg" role="status" aria-live="polite"></span> <button class="link" id="undo" hidden>Return to the description</button></p>
+
+<canvas id="graph" tabindex="0" role="slider" aria-label="Playback position in seconds" aria-valuemin="0"></canvas>
+<p class="note"><span id="legend"></span> Click on the graph to move to another moment. <button class="link" id="check">Compare the sound with the stages</button></p>
+<div id="checkOut" aria-live="polite"></div>
+
+<h2 id="whyTitle">Active rules</h2>
+<div id="why"></div>
+
+<details id="adjust"><summary>Adjust</summary>
+  <h2>Words in each stage</h2>
+  <div id="tabs" role="group" aria-label="Stage"></div>
+  <div class="grid" id="words"></div>
+  <h2>Sound</h2>
+  <div class="grid">
+    <div class="ctl"><label for="pitch">Pitch</label><input id="pitch" type="range" min="40" max="440" step="1" value="110"><output id="pitchO"></output></div>
+    <div class="ctl"><label for="loud">Loudness</label><input id="loud" type="range" min="0" max="1" step="0.01" value="0.6"><output id="loudO"></output></div>
+    <div class="ctl"><label for="dur">Duration</label><select id="dur"></select></div>
+    <div class="ctl"><label for="eng">Particles</label><select id="eng"><option value="additive">sinusoidal partials</option><option value="granular">streams of grains</option></select></div>
+  </div>
+  <h2>All rules</h2>
+  <p class="note">Clear a rule to hear the sound without it.</p>
+  <ul id="rules"></ul>
+</details>
+<footer>Rodrigo F. C&aacute;diz, Pontificia Universidad Cat&oacute;lica de Chile. The research version, with the optional language model, the tuning and the benchmark, is available <a href="research.html">here</a>.</footer>
+
+<script id="dsp">
+
+function fpRng(seed) {           
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function fpClamp(x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; }
+function fpTri(x, a, b, c) {
+  if (x === b) return 1;
+  if (x <= a || x >= c) return 0;
+  return x < b ? (x - a) / (b - a) : (c - x) / (c - b);
+}
+
+function parseFis(text) {
+  const sys = { name: '', inputs: [], outputs: [], rules: [] };
+  let cur = null, section = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const sec = line.match(/^\[(\w+?)(\d*)\]$/);
+    if (sec) {
+      section = sec[1];
+      if (section === 'Input' || section === 'Output') {
+        cur = { name: '', range: [0, 1], mfs: [] };
+        (section === 'Input' ? sys.inputs : sys.outputs).push(cur);
+      }
+      continue;
+    }
+    if (section === 'System') {
+      const m = line.match(/^Name='(.*)'/); if (m) sys.name = m[1];
+    } else if (section === 'Input' || section === 'Output') {
+      let m;
+      if ((m = line.match(/^Name='(.*)'/))) cur.name = m[1];
+      else if ((m = line.match(/^Range=\[(.*)\]/))) cur.range = m[1].trim().split(/\s+/).map(Number);
+      else if ((m = line.match(/^MF\d+='(.*)':'(\w+)',\[(.*)\]/)))
+        cur.mfs.push({ name: m[1], type: m[2], p: m[3].trim().split(/\s+/).map(Number) });
+    } else if (section === 'Rules') {
+      const m = line.match(/^([-\d\s.]+),\s*([-\d\s.]+)\(([\d.]+)\)\s*:\s*(\d)/);
+      if (m) sys.rules.push({
+        ante: m[1].trim().split(/\s+/).map(Number),
+        cons: m[2].trim().split(/\s+/).map(Number),
+        weight: Number(m[3]), op: Number(m[4])
+      });
+    }
+  }
+  return sys;
+}
+function fisMf(mf, x) {
+  const p = mf.p;
+  if (mf.type === 'trimf') return fpTri(x, p[0], p[1], p[2]);
+  if (mf.type === 'trapmf') {
+    if (x <= p[0] || x >= p[3]) return 0;
+    if (x < p[1]) return (x - p[0]) / (p[1] - p[0]);
+    if (x <= p[2]) return 1;
+    return (p[3] - x) / (p[3] - p[2]);
+  }
+  if (mf.type === 'gaussmf') { const d = (x - p[1]) / p[0]; return Math.exp(-0.5 * d * d); }
+  return 0;
+}
+class FisSystem {
+  constructor(text, samples) {
+    this.sys = parseFis(text);
+    this.M = samples || 101;
+    const s = this.sys;
+    this.outX = []; this.outMf = [];
+    for (const o of s.outputs) {
+      const xs = new Float64Array(this.M);
+      for (let k = 0; k < this.M; k++) xs[k] = o.range[0] + (o.range[1] - o.range[0]) * k / (this.M - 1);
+      this.outX.push(xs);
+      this.outMf.push(o.mfs.map(mf => { const v = new Float64Array(this.M); for (let k = 0; k < this.M; k++) v[k] = fisMf(mf, xs[k]); return v; }));
+    }
+    this.dof = new Float64Array(s.rules.length);
+    this.agg = new Float64Array(this.M);
+    this.out = new Float64Array(s.outputs.length);
+  }
+  eval(inp) {
+    const s = this.sys, R = s.rules, M = this.M;
+    for (let r = 0; r < R.length; r++) {
+      const rule = R[r]; let mn = 10, mx = -10;
+      for (let j = 0; j < rule.ante.length; j++) {
+        const a = rule.ante[j]; if (!a) continue;
+        let d = fisMf(s.inputs[j].mfs[Math.abs(a) - 1], inp[j]);
+        if (a < 0) d = 1 - d;
+        if (d > mx) mx = d; if (d < mn) mn = d;
+      }
+      const d = rule.op === 2 ? mx : mn;
+      this.dof[r] = (d === 10 || d === -10) ? 0 : d;
+    }
+    for (let o = 0; o < s.outputs.length; o++) {
+      const agg = this.agg; agg.fill(0); let fired = false;
+      for (let r = 0; r < R.length; r++) {
+        const d = this.dof[r], c = R[r].cons[o];
+        if (d <= 0 || !c) continue;
+        const mf = this.outMf[o][Math.abs(c) - 1], w = R[r].weight; fired = true;
+        for (let k = 0; k < M; k++) { const t = Math.min(mf[k], d) * w; agg[k] = agg[k] + t - agg[k] * t; }
+      }
+      if (!fired) { this.out[o] = NaN; continue; }
+      let num = 0, den = 0; const xs = this.outX[o];
+      for (let k = 0; k < M; k++) { num += xs[k] * agg[k]; den += agg[k]; }
+      this.out[o] = den > 0 ? num / den : NaN;
+    }
+    return this.out;
+  }
+}
+function fisRuleText(sys, r) {
+  const rule = sys.rules[r], a = [], c = [];
+  rule.ante.forEach((v, j) => { if (v) a.push(sys.inputs[j].name + (v < 0 ? ' is not ' : ' is ') + sys.inputs[j].mfs[Math.abs(v) - 1].name); });
+  rule.cons.forEach((v, j) => { if (v) c.push(sys.outputs[j].name + ' is ' + sys.outputs[j].mfs[Math.abs(v) - 1].name); });
+  return 'IF ' + a.join(rule.op === 2 ? ' OR ' : ' AND ') + ' THEN ' + c.join(', ');
+}
+
+const FP_GRAIN_WORDS = ['grainy', 'sparse', 'scattered'];      
+const FP_FLOCK_WORDS = ['drifting', 'aligned', 'gathered', 'agitated', 'calm'];
+const FP_WORDS = ['hollow', 'nasal', 'metallic', 'fused', 'swarming', 'pulsing', 'shimmering', 'airy'].concat(FP_GRAIN_WORDS, FP_FLOCK_WORDS);
+const FP_GAIN_MIN = 0.25, FP_GAIN_MAX = 4;
+const FP_RULES = [
+  { id: 'H1', word: 'hollow',     ante: ['slot.even'],        out: 'level',    val: -40,  then: 'it fades' },
+  { id: 'H2', word: 'hollow',     ante: ['slot.odd'],         out: 'level',    val: 3,    then: 'it grows a little' },
+  { id: 'N1', word: 'nasal',      ante: ['formant.near'],     out: 'level',    val: 14,   then: 'it grows' },
+  { id: 'N2', word: 'nasal',      ante: ['formant.far'],      out: 'level',    val: -14,  then: 'it fades' },
+  { id: 'M1', word: 'metallic',   ante: ['register.high'],    out: 'stretch',  val: 1.0,  then: 'it moves well above its harmonic' },
+  { id: 'M2', word: 'metallic',   ante: ['register.middle'],  out: 'stretch',  val: 0.35, then: 'it moves slightly above its harmonic' },
+  { id: 'F1', word: 'fused',      ante: ['shared clock.high'], out: 'bend',    val: 1,    then: 'it bends up' },
+  { id: 'F2', word: 'fused',      ante: ['shared clock.low'],  out: 'bend',    val: -1,   then: 'it bends down' },
+  { id: 'F3', word: 'fused',      ante: ['influence.low'],    out: 'charge',   val: -1.5, then: 'its charge moves toward the cloud' },
+  { id: 'S1', word: 'swarming',   ante: ['own clock.high'],   out: 'bend',     val: 1.4,  then: 'it bends up' },
+  { id: 'S2', word: 'swarming',   ante: ['own clock.low'],    out: 'bend',     val: -1.4, then: 'it bends down' },
+  { id: 'S3', word: 'swarming',   ante: ['influence.high'],   out: 'charge',   val: 1.5,  then: 'its charge moves away from the cloud' },
+  { id: 'P1', word: 'pulsing',    ante: ['pulse clock.low'],  out: 'level',    val: -36,  then: 'it fades' },
+  { id: 'Z1', word: 'shimmering', ante: ['own fast clock.low'], out: 'level',  val: -30,  then: 'it fades' },
+  { id: 'A1', word: 'airy',       ante: ['register.high'],    out: 'restless', val: 1.0,  then: 'it becomes restless' },
+  { id: 'A2', word: 'airy',       ante: ['register.middle'],  out: 'restless', val: 0.5,  then: 'it becomes somewhat restless' },
+  { id: 'A3', word: 'airy',       ante: ['register.high'],    out: 'band',     val: 1.0,  then: 'it spreads into a band of noise' },
+  { id: 'A4', word: 'airy',       ante: ['register.middle'],  out: 'band',     val: 0.5,  then: 'it spreads somewhat into noise' },
+  { id: 'G1', word: 'grainy',     ante: ['any'],              out: 'grain',    val: -2.5, then: 'its grains get short' },
+  { id: 'Q1', word: 'sparse',     ante: ['any'],              out: 'density',  val: -2.5, then: 'it gives fewer grains' },
+  { id: 'X1', word: 'scattered',  ante: ['any'],              out: 'jitter',   val: 1.0,  then: 'its grains come at irregular times' },
+  { id: 'X2', word: 'scattered',  ante: ['register.middle'],  out: 'scatter',  val: 0.5,  then: 'its grains scatter a little in pitch' },
+  { id: 'X3', word: 'scattered',  ante: ['register.high'],    out: 'scatter',  val: 1.0,  then: 'its grains scatter in pitch' },
+  { id: 'D1', word: 'drifting',   ante: ['speed.slow'],       out: 'thrust',   val: 6,    then: 'it speeds up' },
+  { id: 'D2', word: 'drifting',   ante: ['speed.fast'],       out: 'thrust',   val: -4,   then: 'it slows down' },
+  { id: 'D3', word: 'drifting',   ante: ['charge.extreme'],   out: 'centre',   val: 6,    then: 'it turns back toward the centre' },
+  { id: 'L2', word: 'aligned',    ante: ['speed.slow'],       out: 'thrust',   val: 6,    then: 'it speeds up' },
+  { id: 'L1', word: 'aligned',    ante: ['neighbour.near'],   out: 'align',    val: 6,    then: 'it takes the direction of its neighbours' },
+  { id: 'L3', word: 'aligned',    ante: ['charge.extreme'],   out: 'centre',   val: 6,    then: 'it turns back toward the centre' },
+  { id: 'C1', word: 'gathered',   ante: ['any'],              out: 'approach', val: 5,    then: 'it moves toward the particles around it' },
+  { id: 'C2', word: 'gathered',   ante: ['neighbour.very close'], out: 'avoid', val: 6,   then: 'it moves away from them' },
+  { id: 'T1', word: 'agitated',   ante: ['any'],              out: 'kick',     val: 6,    then: 'it is pushed at random' },
+  { id: 'K1', word: 'calm',       ante: ['speed.moving'],     out: 'thrust',   val: -6,   then: 'it slows down' },
+  { id: 'K2', word: 'calm',       ante: ['home.far'],         out: 'home',     val: 4,    then: 'it returns toward its harmonic' },
+  { id: 'E1', word: 'shape',      ante: ['time.start'],       out: 'level',    val: -40,  then: 'it is held back' },
+  { id: 'E2', word: 'shape',      ante: ['time.end'],         out: 'level',    val: -40,  then: 'it fades away' },
+  { id: 'E3', word: 'shape',      ante: ['time.late', 'register.high'], out: 'level', val: -14, then: 'it fades' }
+];
+const FP_PHASE4_RULES = ['F3', 'S3', 'A3', 'A4', 'E1', 'E2', 'E3', 'G1', 'Q1', 'X1', 'X2', 'X3', 'D1', 'D2', 'D3', 'L1', 'L2', 'L3', 'C1', 'C2', 'T1', 'K1', 'K2'];
+const FP_FLOCK_OUTS = ['thrust', 'align', 'approach', 'avoid', 'kick', 'centre', 'home'];
+const FP_FLOCK_RULES = ['D1', 'D2', 'D3', 'L1', 'L2', 'L3', 'C1', 'C2', 'T1', 'K1', 'K2'];
+const FP_FRICTION = 0.5;      
+const FP_MARGIN = 0.15;       
+const FP_GRAIN_OUTS = ['grain', 'density', 'jitter', 'scatter'];    
+const FP_COND_TEXT = {
+  'neighbour.near': 'a neighbour is near', 'neighbour.very close': 'a neighbour is very close', 'neighbour.absent': 'no neighbour is near',
+  'neighbours.rising': 'my neighbours are rising in pitch', 'neighbours.falling': 'my neighbours are falling in pitch', 'neighbours.still': 'my neighbours stay in place',
+  'neighbours.louder': 'my neighbours are louder than me', 'neighbours.softer': 'my neighbours are softer than me',
+  'speed.slow': 'I move slowly', 'speed.fast': 'I move fast', 'speed.moving': 'I move', 'home.far': 'I am far from my harmonic', 'charge.extreme': 'my charge is extreme (far left or far right)'
+};
+function fpRuleText(r, stageNames) {
+  const a = r.ante.filter(k => k !== 'any').map(k => { if (k.slice(0, 6) === 'stage.') { const n = +k.slice(6), nm = stageNames && stageNames[n - 1]; return 'the sound is in stage ' + n + (nm ? ' (' + nm + ')' : ''); } if (FP_COND_TEXT[k]) return FP_COND_TEXT[k]; const p = k.split('.'); return (p[0] === 'slot' ? 'my slot' : p[0] === 'register' ? 'my register' : p[0] === 'charge' ? 'my charge' : p[0] === 'formant' ? 'a formant' : p[0] === 'influence' ? 'the influence of the cloud on me' : p[0] === 'time' ? 'time' : 'the ' + p[0]) + ' is ' + p[1]; });
+  return [r.word === 'shape' ? 'IF the sound has a duration' : 'IF you want ' + r.word + (r.deg !== undefined && r.deg < 1 ? ' (' + r.deg + ')' : '')].concat(a).join(' AND ') + ' THEN ' + r.then;
+}
+
+const FP_CONDS = {
+  'any': 'always true: the rule applies to every particle',
+  'slot.even': 'the particle sits on an even harmonic (2, 4, 6, ...)',
+  'slot.odd': 'the particle sits on an odd harmonic (1, 3, 5, ...)',
+  'register.low': 'the particle is among the lowest partials',
+  'register.middle': 'the particle is in the middle of the spectrum',
+  'register.high': 'the particle is among the highest partials',
+  'formant.near': 'the particle is close to a vowel formant (1000 or 2500 Hz)',
+  'formant.far': 'the particle is far from the vowel formants',
+  'charge.negative': 'the charge of the particle is negative: it sits to the left in the stereo field (about half of the particles at the start)',
+  'charge.positive': 'the charge of the particle is positive: it sits to the right',
+  'influence.high': 'the particle sits with the rest of the cloud',
+  'influence.low': 'the particle is an outlier, far from the rest of the cloud',
+  'shared clock.high': 'a slow oscillation shared by all particles is in its upper half (use with .low for a common vibrato)',
+  'shared clock.low': 'the shared oscillation is in its lower half',
+  'pulse clock.high': 'a pulse shared by all particles is on',
+  'pulse clock.low': 'the shared pulse is off (fade here to make the whole sound pulse)',
+  'own clock.high': 'the slow private oscillation of this particle is in its upper half (each particle has its own)',
+  'own clock.low': 'the private slow oscillation is in its lower half',
+  'own fast clock.high': 'the fast private flicker of this particle is on',
+  'own fast clock.low': 'the fast private flicker is off (fade here to make particles flicker independently)',
+  'neighbour.near': 'at least one other particle is near this one in the plane of register and charge',
+  'neighbour.very close': 'another particle is almost on top of this one',
+  'neighbour.absent': 'no other particle is near: the particle is on its own',
+  'neighbours.rising': 'the near neighbours of the particle are moving up in pitch',
+  'neighbours.falling': 'the near neighbours are moving down in pitch',
+  'neighbours.still': 'the near neighbours are not moving in pitch',
+  'neighbours.louder': 'the near neighbours are louder than this particle',
+  'neighbours.softer': 'the near neighbours are softer than this particle',
+  'speed.slow': 'the particle moves more slowly than the cruise speed (or not at all)',
+  'speed.fast': 'the particle moves faster than the cruise speed',
+  'charge.extreme': 'the particle is far to the left or far to the right',
+  'speed.moving': 'the particle is moving at all (full at the cruise speed)',
+  'home.far': 'the particle has wandered away from its harmonic',
+  'stage.1': 'the sound is in stage 1 of the plan (only when the answer has stages)',
+  'stage.2': 'the sound is in stage 2 of the plan',
+  'stage.3': 'the sound is in stage 3 of the plan',
+  'stage.4': 'the sound is in stage 4 of the plan',
+  'stage.5': 'the sound is in stage 5 of the plan',
+  'time.start': 'the very first instant of the sound (fade here for a slow attack)',
+  'time.early': 'the first half of the sound, strongest at the beginning',
+  'time.middle': 'the middle of the sound',
+  'time.late': 'the second half of the sound, strongest at the end (use for anything that happens slowly or later)',
+  'time.end': 'the last fifth of the sound (fade here so that the sound dies away)'
+};
+const FP_EFFECTS = {
+  'fade away':         { out: 'level',    val: -40,  then: 'it fades away',                         means: 'the particle becomes almost silent' },
+  'fade':              { out: 'level',    val: -14,  then: 'it fades',                              means: 'the particle gets clearly quieter' },
+  'grow a little':     { out: 'level',    val: 3,    then: 'it grows a little',                     means: 'the particle gets slightly louder' },
+  'grow':              { out: 'level',    val: 14,   then: 'it grows',                              means: 'the particle gets clearly louder' },
+  'far above':         { out: 'stretch',  val: 1.0,  then: 'it moves well above its harmonic',      means: 'the particle is detuned upward a lot (inharmonic, bell-like)' },
+  'slightly above':    { out: 'stretch',  val: 0.35, then: 'it moves slightly above its harmonic',  means: 'the particle is detuned upward a little' },
+  'pulled below':      { out: 'stretch',  val: -0.5, then: 'it is pulled below its harmonic',       means: 'the particle is detuned downward' },
+  'bend up':           { out: 'bend',     val: 1.2,  then: 'it bends up',                           means: 'the pitch of the particle bends up for as long as the condition holds' },
+  'bend down':         { out: 'bend',     val: -1.2, then: 'it bends down',                         means: 'the pitch of the particle bends down for as long as the condition holds' },
+  'somewhat restless': { out: 'restless', val: 0.5,  then: 'it becomes somewhat restless',          means: 'the particle jitters a little in pitch and level' },
+  'restless':          { out: 'restless', val: 1.0,  then: 'it becomes restless',                   means: 'the particle jitters strongly, close to noise' },
+  'some noise':        { out: 'band',     val: 0.5,  then: 'it spreads somewhat into noise',        means: 'the particle becomes half sine, half band of noise' },
+  'noise band':        { out: 'band',     val: 1.0,  then: 'it spreads into a band of noise',       means: 'the particle becomes a band of noise (breath, air)' },
+  'short grains':      { out: 'grain',    val: -2.5, then: 'its grains get short',                  means: 'granular engine only: the grains of the particle become very short (a buzz, a rattle)' },
+  'long grains':       { out: 'grain',    val: 1.5,  then: 'its grains get long',                   means: 'granular engine only: the grains become long and overlap (smooth)' },
+  'fewer grains':      { out: 'density',  val: -2.5, then: 'it gives fewer grains',                 means: 'granular engine only: few grains per second, with silence between them' },
+  'more grains':       { out: 'density',  val: 1.5,  then: 'it gives more grains',                  means: 'granular engine only: many grains per second (dense)' },
+  'irregular grains':  { out: 'jitter',   val: 1.0,  then: 'its grains come at irregular times',    means: 'granular engine only: the grains stop coming at a regular rate' },
+  'scatter pitch':     { out: 'scatter',  val: 1.0,  then: 'its grains scatter in pitch',           means: 'granular engine only: every grain is detuned at random' },
+  'speed up':          { out: 'thrust',   val: 6,    then: 'it speeds up',                          means: 'movement: the particle accelerates along its own direction (it glides in pitch and in space)' },
+  'slow down':         { out: 'thrust',   val: -4,   then: 'it slows down',                         means: 'movement: the particle brakes' },
+  'align':             { out: 'align',    val: 6,    then: 'it takes the direction of its neighbours', means: 'movement: the particle turns toward the direction its near neighbours move in (use with neighbour.near: this is what makes a flock)' },
+  'approach':          { out: 'approach', val: 5,    then: 'it moves toward the particles around it',     means: 'movement: the particle heads for the particles around it (clusters form)' },
+  'move away':         { out: 'avoid',    val: 6,    then: 'it moves away from them',               means: 'movement: the particle leaves the particles that are very close to it' },
+  'random push':       { out: 'kick',     val: 6,    then: 'it is pushed at random',                means: 'movement: the particle is pushed in random directions (disorder)' },
+  'go home':           { out: 'home',     val: 4,    then: 'it returns toward its harmonic',        means: 'movement: the particle heads back to its own harmonic (the tone becomes harmonic again; use with slow down for calm)' },
+  'turn to centre':    { out: 'centre',   val: 6,    then: 'it turns back toward the centre',       means: 'movement: the particle is steered toward the middle of the stereo field' },
+  'charge away':       { out: 'charge',   val: 1.5,  then: 'its charge moves away from the cloud',  means: 'hidden state: the particles split into two groups, left and right' },
+  'charge toward':     { out: 'charge',   val: -1.5, then: 'its charge moves toward the cloud',     means: 'hidden state: the particles gather into one group, in the centre' }
+};
+function fpMakeRule(c, id) {
+  if (!c || !(FP_WORDS.includes(c.for) || c.for === 'shape') || !(c.then in FP_EFFECTS)) return null;
+  const ante = []; for (const k of (Array.isArray(c.if) ? c.if : [c.if])) if (k in FP_CONDS && !ante.includes(k)) ante.push(k);
+  if (!ante.length || ante.length > 3) return null;
+  const e = FP_EFFECTS[c.then];
+  return { id, word: c.for, ante, out: e.out, val: e.val, then: e.then, effect: c.then };
+}
+
+function fpStageSets(stages) {
+  if (!stages || !stages.length) return null;
+  const n = Math.min(5, stages.length); let tot = 0; for (let k = 0; k < n; k++) tot += Math.max(0.01, +stages[k].share || 0);
+  const sets = []; let acc = 0;
+  for (let k = 0; k < n; k++) { const sh = Math.max(0.01, +stages[k].share || 0) / tot; sets.push({ a: acc, b: acc + sh, ha: 0, hb: 0, share: sh }); acc += sh; }
+  sets[n - 1].b = 1;
+  for (let k = 1; k < n; k++) { const h = stages[k].arrive === 'abrupt' ? 0.01 : 0.35 * Math.min(sets[k - 1].share, sets[k].share); sets[k - 1].hb = h; sets[k].ha = h; }
+  return sets;
+}
+function fpStageMu(s, t) {
+  const up = s.ha > 0 ? fpClamp((t - (s.a - s.ha)) / (2 * s.ha), 0, 1) : 1, down = s.hb > 0 ? fpClamp(((s.b + s.hb) - t) / (2 * s.hb), 0, 1) : 1;
+  return Math.min(up, down);
+}
+function fpPreroll(cfg) {
+  const rules = cfg.rules && cfg.rules.length ? cfg.rules : FP_RULES, W = cfg.words || {};
+  if (cfg.mode === 'finite' && !(cfg.timeHold >= 0)) return 0;
+  return rules.some(r => W[r.word] > 0 && !(cfg.ruleOn && cfg.ruleOn[r.id] === false) && (FP_FLOCK_OUTS.includes(r.out) || r.ante.some(k => k in FP_COND_TEXT))) ? 20 : 0;
+}
+const FP_VOICES = 4;
+class WordParticles {
+  constructor(sr, seed) {
+    this.sr = sr; this.seed = seed || 1;
+    this.p = { pitch: 110, particles: 24, level: 0.5, pulseRate: 3, vibRate: 5.5, tick: 64, timeSpan: 4, timeHold: -1, mode: 'loop', engine: 'additive', grainMs: 40, grainRate: 25, cruise: 0.06, radius: 0.25, stages: null };
+    this.rules = FP_RULES; this._prep();
+    this.words = {}; for (const w of FP_WORDS) this.words[w] = 0;
+    this.ruleOn = {}; this.gain = {};
+    for (const r of this.rules) { this.ruleOn[r.id] = true; this.gain[r.id] = 1; }
+    this.fire = new Float32Array(this.rules.length);
+    this._g = new Float64Array(this.rules.length);
+    this.t = 0; this.left = 0; this.ticks = 0; this.rec = null;
+    this.formants = [1000, 2500];
+    this.init();
+  }
+  init() {
+    const N = this.p.particles | 0, rnd = fpRng(this.seed);
+    this.N = N;
+    const mk = () => new Float64Array(N);
+    this.charge = mk(); this.ph = mk(); this.inc = mk(); this.dinc = mk(); this.amp = mk(); this.damp = mk();
+    this.lev = mk(); this.str = mk(); this.ownRate = mk(); this.ownPh = mk(); this.fastRate = mk(); this.fastPh = mk();
+    this.bw = mk(); this.nz = mk(); this.dch = mk(); this.infl = mk(); this.dom = new Int16Array(N).fill(-1);     
+    this.ns = new Int32Array(N);
+    this.u = mk(); this.vx = mk(); this.vy = mk(); this.nvx = mk(); this.nvy = mk(); this.px = mk(); this.head = mk(); this.moving = false;
+    this.frnd = fpRng(this.seed + 555);
+    for (let i = 0; i < N; i++) this.head[i] = 2 * Math.PI * this.frnd();
+    this.freq = new Float32Array(N); this.aNow = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      this.charge[i] = rnd() * 2 - 1; this.ph[i] = rnd();
+      this.ownRate[i] = 0.3 + 1.7 * rnd(); this.ownPh[i] = rnd();
+      this.fastRate[i] = 6 + 8 * rnd(); this.fastPh[i] = rnd();
+      this.inc[i] = this.p.pitch * (i + 1) / this.sr;
+    }
+    const nr = fpRng(this.seed + 4242);         
+    for (let i = 0; i < N; i++) this.ns[i] = (Math.floor(nr() * 2147483646) + 1) | 0;
+    this.jit = fpRng(this.seed + 77);
+    this.left = 0; this.nk = 0.01; this.nnorm = 1; this.tw = 0; this.tm = 0; this.endG = 1; this.ended = false;
+    const K = FP_VOICES;
+    this.vRem = new Int32Array(N * K); this.vLen = new Int32Array(N * K); this.vOff = new Float64Array(N * K); this.vDet = new Float64Array(N * K);
+    this.gNext = mk(); this.gLenS = mk(); this.gPerS = mk(); this.gO = mk(); this.dO = mk(); this.jS = mk(); this.sS = mk();
+    const gr = fpRng(this.seed + 909);
+    for (let i = 0; i < N; i++) { this.gNext[i] = gr() * this.sr / Math.max(1, this.p.grainRate); this.gLenS[i] = 0.04 * this.sr; this.gPerS[i] = this.sr / 25; }
+    this.gstat = { n: 0, absCents: 0, dropped: 0 };
+    if (this.p.mode === 'finite') this.lev.fill(-70);     
+  }
+  set(key, v) {
+    if (key === 'particles') { this.p.particles = fpClamp(v | 0, 1, 96); this.init(); return; }
+    if (key === 'engine') { this.p.engine = v === 'granular' ? 'granular' : 'additive'; this.init(); return; }
+    if (key === 'mode') { this.p.mode = v === 'finite' ? 'finite' : 'loop'; this.init(); return; }
+    if (key === 'stages') { this.p.stages = v && v.length ? v : null; this._sets = fpStageSets(this.p.stages); return; }
+    if (key in this.p) this.p[key] = v;
+  }
+  setRules(list) {               
+    this.rules = list && list.length ? list : FP_RULES;
+    this.ruleOn = {}; this.gain = {};
+    for (const r of this.rules) { this.ruleOn[r.id] = true; this.gain[r.id] = 1; }
+    this.fire = new Float32Array(this.rules.length); this._g = new Float64Array(this.rules.length); this._prep();
+  }
+  _prep() { this.isFlock = this.rules.map(r => FP_FLOCK_OUTS.includes(r.out) || r.ante.some(k => k in FP_COND_TEXT)); }
+  order() {                      
+    let sx = 0, sy = 0, sn = 0; for (let i = 0; i < this.N; i++) { sx += this.vx[i]; sy += this.vy[i]; sn += Math.hypot(this.vx[i], this.vy[i]); }
+    return sn > 1e-12 ? Math.hypot(sx, sy) / sn : 0;
+  }
+  setGain(id, v) { if (id in this.gain) this.gain[id] = fpClamp(+v || 1, FP_GAIN_MIN, FP_GAIN_MAX); }
+  startTrace(every, perParticle) {             // keep the mean firing of every rule and the state of every particle, every `every` rule steps
+    this.gstat = { n: 0, absCents: 0, dropped: 0, log: [] };
+    this.rec = { every: every || 8, rate: this.sr / (this.p.tick * (every || 8)), t: [], fire: [], f: [], a: [], c: [], band: [], grain: this.gstat, vx: [], vy: [], x: [], psi: [], pf: perParticle ? [] : null, cruise: this.p.cruise, radius: this.p.radius };
+    return this.rec;
+  }
+  tick(n) {                      
+    const p = this.p, N = this.N, sr = this.sr, dt = n / sr, W = this.words, on = this.ruleOn, G = this._g;
+    this.t += dt;
+    for (let r = 0; r < this.rules.length; r++) { const id = this.rules[r].id; G[r] = on[id] ? fpClamp(this.gain[id], FP_GAIN_MIN, FP_GAIN_MAX) : 0; }
+    const sh = 0.5 + 0.5 * Math.sin(2 * Math.PI * p.vibRate * this.t);
+    const pu = 0.5 + 0.5 * Math.sin(2 * Math.PI * p.pulseRate * this.t);
+    const qmax = Math.max(1e-9, Math.log2(N));
+    const kLev = 1 - Math.exp(-dt / 0.015), kStr = 1 - Math.exp(-dt / 0.02);
+    const fire = this.fire; fire.fill(0);
+    const m = this._m || (this._m = {});
+    const span = Math.max(0.05, p.timeSpan), finite = p.mode === 'finite', held = p.timeHold >= 0;
+    const tm = held ? p.timeHold : finite ? Math.min(1, this.tw / span) : (this.tw % span) / span;
+    this.ended = finite && !held && this.tw >= span;
+    if (this.ended) this.endG *= Math.exp(-dt / 0.01);
+    this.tw += dt; this.tm = tm;
+    const shapeDeg = finite && !held ? 1 : 0;           
+    m['time.early'] = fpTri(tm, -0.5, 0, 0.5); m['time.middle'] = fpTri(tm, 0, 0.5, 1); m['time.late'] = fpTri(tm, 0.5, 1, 1.5);
+    const granular = p.engine === 'granular'; m['any'] = 1;
+    if (p.stages) { const S = this._sets && this._setsFor === p.stages ? this._sets : (this._setsFor = p.stages, this._sets = fpStageSets(p.stages)); for (let k = 0; k < 5; k++) m['stage.' + (k + 1)] = k < S.length ? fpStageMu(S[k], tm) : 0; }
+    else for (let k = 1; k <= 5; k++) m['stage.' + k] = 0;
+    m['time.start'] = fpClamp(1 - tm / 0.08, 0, 1); m['time.end'] = fpClamp((tm - 0.8) / 0.2, 0, 1);
+    let H = 0; for (let i = 0; i < N; i++) H += 1 / (i + 1);
+    let aw = 0, qc = 0, cav = 0;
+    for (let i = 0; i < N; i++) {
+      const a = this.aNow[i], f = this.freq[i] > 0 ? this.freq[i] : p.pitch * (i + 1);
+      aw += a; qc += a * Math.log2(f / p.pitch) / qmax; cav += this.charge[i];
+    }
+    cav /= N;
+    if (aw > 1e-12) qc /= aw; else { qc = 0; for (let i = 0; i < N; i++) qc += Math.log2(i + 1) / qmax; qc /= N; }
+    const nb = fpClamp(0.5 * p.pitch, 10, 0.2 * sr);
+    this.nk = 1 - Math.exp(-2 * Math.PI * nb / sr);
+    this.nnorm = Math.sqrt(3 * (2 - this.nk) / this.nk);
+    let flockOn = false; const isF = this.isFlock;
+    for (let r = 0; r < this.rules.length; r++) if (isF[r] && G[r] > 0 && (this.rules[r].word === 'shape' ? shapeDeg : W[this.rules[r].word]) > 0) { flockOn = true; break; }
+    const fric = 1 - Math.exp(-dt / FP_FRICTION), LX = 1 + 2 * FP_MARGIN, rad = Math.max(1e-3, p.radius), cru = Math.max(1e-4, p.cruise), sq = Math.sqrt(dt);
+    if (flockOn || this.moving) for (let i = 0; i < N; i++) this.px[i] = Math.log2(i + 1) / qmax + this.u[i];
+    const pfr = this.rec && this.rec.pf && this.ticks % this.rec.every === 0 ? new Float32Array(N * this.rules.length) : null;
+    for (let i = 0; i < N; i++) {
+      const slot = i + 1, base = p.pitch * slot;
+      this.ownPh[i] += this.ownRate[i] * dt; this.fastPh[i] += this.fastRate[i] * dt;
+      const own = 0.5 + 0.5 * Math.sin(2 * Math.PI * this.ownPh[i]);
+      const fast = 0.5 + 0.5 * Math.sin(2 * Math.PI * this.fastPh[i]);
+      const reg = Math.log2(slot) / qmax;
+      let near = 0;
+      for (const fc of this.formants) near = Math.max(near, fpClamp(1 - Math.abs(Math.log2(base / fc)) / 0.3, 0, 1));
+      const fNow = this.freq[i] > 0 ? this.freq[i] : base;
+      const ei = fpClamp(1 - (Math.abs(Math.log2(fNow / p.pitch) / qmax - qc) + Math.abs(this.charge[i] - cav)), 0, 1);
+      this.infl[i] = ei;
+      m['slot.even'] = slot % 2 === 0 ? 1 : 0; m['slot.odd'] = 1 - m['slot.even'];
+      m['register.low'] = fpTri(reg, -0.5, 0, 0.5); m['register.middle'] = fpTri(reg, 0, 0.5, 1); m['register.high'] = fpTri(reg, 0.5, 1, 1.5);
+      m['formant.near'] = near; m['formant.far'] = 1 - near;
+      m['charge.negative'] = (1 - this.charge[i]) / 2; m['charge.positive'] = (1 + this.charge[i]) / 2;
+      m['influence.high'] = ei; m['influence.low'] = 1 - ei;
+      m['shared clock.high'] = sh; m['shared clock.low'] = 1 - sh;
+      m['pulse clock.high'] = pu; m['pulse clock.low'] = 1 - pu;
+      m['own clock.high'] = own; m['own clock.low'] = 1 - own;
+      m['own fast clock.high'] = fast; m['own fast clock.low'] = 1 - fast;
+      let nS = 0, nVx = 0, nVy = 0, nLv = 0, cS = 0, rx = 0, ry = 0, gS = 0, gx = 0, gy = 0, dmin = 1e9, mx = 0, my = 0;
+      const vxi = this.vx[i], vyi = this.vy[i], spd = Math.hypot(vxi, vyi);
+      if (flockOn) {
+        const xi = this.px[i], yi = 0.5 + 0.5 * this.charge[i];
+        for (let j = 0; j < N; j++) {
+          if (j === i) continue;
+          let dx = this.px[j] - xi; dx -= LX * Math.round(dx / LX);
+          const dy = 0.5 + 0.5 * this.charge[j] - yi, d = Math.hypot(dx, dy);
+          if (d < dmin) { dmin = d; mx = dx; my = dy; }
+          if (d >= 3 * rad) continue;
+          const wg = 1 - d / (3 * rad); gS += wg; gx += wg * dx; gy += wg * dy;
+          if (d >= rad) continue;
+          const wn = 1 - d / rad; nS += wn; nVx += wn * this.vx[j]; nVy += wn * this.vy[j]; nLv += wn * this.lev[j];
+          if (d < rad / 3) { const wc = 1 - 3 * d / rad, q = d > 1e-9 ? 1 / d : 0; cS += wc; rx -= wc * dx * q; ry -= wc * dy * q; }
+        }
+        if (nS > 0) { nVx /= nS; nVy /= nS; nLv /= nS; }
+        const near = fpClamp(nS, 0, 1);
+        m['neighbour.near'] = near; m['neighbour.absent'] = 1 - near; m['neighbour.very close'] = fpClamp(cS, 0, 1);
+        m['neighbours.rising'] = near * fpClamp(nVx / cru, 0, 1); m['neighbours.falling'] = near * fpClamp(-nVx / cru, 0, 1);
+        m['neighbours.still'] = near * fpClamp(1 - Math.abs(nVx) / cru, 0, 1);
+        m['neighbours.louder'] = near * fpClamp((nLv - this.lev[i]) / 12, 0, 1); m['neighbours.softer'] = near * fpClamp((this.lev[i] - nLv) / 12, 0, 1);
+        m['speed.slow'] = fpClamp(1 - spd / cru, 0, 1); m['speed.fast'] = fpClamp(spd / cru - 1, 0, 1);
+        m['charge.extreme'] = fpClamp((Math.abs(this.charge[i]) - 0.6) / 0.4, 0, 1);
+        m['speed.moving'] = fpClamp(spd / cru, 0, 1); m['home.far'] = fpClamp(Math.abs(this.u[i]) / 0.08, 0, 1);
+      }
+      let thrust = 0, align = 0, approach = 0, avoid = 0, kick = 0, centre = 0, home = 0;
+      let level = 0, stretch = 0, bend = 0, restless = 0, band = 0, dcharge = 0, grain = 0, density = 0, jitter = 0, scatter = 0, bs = 0, bi = -1;
+      for (let r = 0; r < this.rules.length; r++) {
+        const R = this.rules[r]; if (G[r] <= 0) continue;
+        let s = R.word === 'shape' ? shapeDeg : W[R.word]; if (!(s > 0)) continue;
+        if (R.deg !== undefined) s *= R.deg;
+        for (let k = 0; k < R.ante.length; k++) s *= m[R.ante[k]];
+        if (isF[r] && !flockOn) continue;
+        fire[r] += s; if (s > bs) { bs = s; bi = r; } if (pfr) pfr[i * this.rules.length + r] = s;
+        const v = s * R.val * G[r];
+        if (R.out === 'level') level += v; else if (R.out === 'stretch') stretch += v; else if (R.out === 'bend') bend += v;
+        else if (R.out === 'band') band += v; else if (R.out === 'charge') dcharge += v; else if (R.out === 'grain') grain += v; else if (R.out === 'density') density += v;
+        else if (R.out === 'jitter') jitter += v; else if (R.out === 'scatter') scatter += v;
+        else if (R.out === 'thrust') thrust += v; else if (R.out === 'align') align += v; else if (R.out === 'approach') approach += v;
+        else if (R.out === 'avoid') avoid += v; else if (R.out === 'kick') kick += v; else if (R.out === 'centre') centre += v; else if (R.out === 'home') home += v; else restless += v;
+      }
+      this.dom[i] = bi;
+      level = fpClamp(level, -70, 18); restless = fpClamp(restless, 0, 1); band = fpClamp(band, 0, 1);
+      this.lev[i] += (level - this.lev[i]) * kLev;
+      this.str[i] += (stretch * 150 - this.str[i]) * kStr;
+      this.bw[i] += (band - this.bw[i]) * kLev;
+      if (granular) {               // what the rules ask of this particle's grain stream, relative to the engine's own grain length and rate
+        this.gO[i] += (fpClamp(grain, -4, 2) - this.gO[i]) * kLev; this.dO[i] += (fpClamp(density, -4, 2) - this.dO[i]) * kLev;
+        this.jS[i] += (fpClamp(jitter, 0, 1) - this.jS[i]) * kLev; this.sS[i] += (fpClamp(scatter, 0, 1.5) - this.sS[i]) * kLev;
+        this.gLenS[i] = fpClamp(p.grainMs * 0.001 * Math.pow(2, this.gO[i]), 0.002, 0.5) * sr;
+        this.gPerS[i] = sr / fpClamp(p.grainRate * Math.pow(2, this.dO[i]), 0.5, 400);
+      }
+      const side = this.charge[i] > cav ? 1 : this.charge[i] < cav ? -1 : (slot % 2 ? 1 : -1);
+      let dc = fpClamp(dcharge, -6, 6) * dt;
+      if (dc < 0) dc = -Math.min(-dc, Math.abs(this.charge[i] - cav));     
+      this.dch[i] = dc * side;
+      const jf = restless > 0 ? (this.jit() * 2 - 1) * restless * 400 : 0;
+      const ja = restless > 0 ? 1 - 0.6 * restless * this.jit() : 1;
+      if (flockOn) {
+        let ax = -vxi * fric, ay = -vyi * fric, hx, hy;
+        if (spd > 1e-9) { hx = vxi / spd; hy = vyi / spd; } else { hx = Math.cos(this.head[i]); hy = Math.sin(this.head[i]); }
+        if (thrust !== 0) { let ds = thrust * cru * dt; if (ds < 0) ds = -Math.min(-ds, spd); ax += ds * hx; ay += ds * hy; }
+        if (align > 0 && nS > 0) { const k = Math.min(1, align * dt); ax += k * (nVx - vxi); ay += k * (nVy - vyi); }
+        if (approach > 0) { let tx = gS > 0 ? gx : mx, ty = gS > 0 ? gy : my; const q = Math.hypot(tx, ty); if (q > 1e-9) { ax += approach * cru * dt * tx / q; ay += approach * cru * dt * ty / q; } }
+        if (avoid > 0 && cS > 0) { const q = Math.hypot(rx, ry); if (q > 1e-9) { ax += avoid * cru * dt * rx / q; ay += avoid * cru * dt * ry / q; } }
+        if (kick > 0) { ax += kick * cru * sq * (2 * this.frnd() - 1); ay += kick * cru * sq * (2 * this.frnd() - 1); }
+        if (centre > 0) ay -= (this.charge[i] > 0 ? 1 : -1) * centre * cru * dt;
+        if (home > 0 && this.u[i] !== 0) ax -= (this.u[i] > 0 ? 1 : -1) * home * cru * dt;
+        let nx = vxi + ax, ny = vyi + ay; const ns = Math.hypot(nx, ny);
+        if (ns > 3 * cru) { nx *= 3 * cru / ns; ny *= 3 * cru / ns; }
+        this.nvx[i] = nx; this.nvy[i] = ny;
+      }
+      const ui = this.u[i];
+      let f = base * Math.pow(2, (this.str[i] + bend * 30 + jf) / 1200);
+      let a = (1 / slot) * Math.pow(10, this.lev[i] / 20) * ja * p.level / H * this.endG;
+      if (ui !== 0) {              
+        const x = this.px[i], k = Math.pow(2, ui * qmax);
+        f *= k; a *= (1 / k) * (x < 0 ? fpClamp((x + FP_MARGIN) / FP_MARGIN, 0, 1) : x > 1 ? fpClamp((1 + FP_MARGIN - x) / FP_MARGIN, 0, 1) : 1);
+      }
+      if (f > 0.45 * sr || f < 15) a = 0;
+      this.freq[i] = f; this.aNow[i] = a;
+      this.dinc[i] = (f / sr - this.inc[i]) / n;
+      this.damp[i] = (a - this.amp[i]) / n;
+    }
+    for (let i = 0; i < N; i++) this.charge[i] = fpClamp(this.charge[i] + this.dch[i], -1, 1);  
+    if (flockOn) {                 
+      let any = false;
+      for (let i = 0; i < N; i++) {
+        const vx = this.vx[i] = this.nvx[i]; let vy = this.nvy[i];
+        let x = Math.log2(i + 1) / qmax + this.u[i] + vx * dt;
+        if (x >= 1 + FP_MARGIN) x -= LX; else if (x < -FP_MARGIN) x += LX;        
+        this.u[i] = x - Math.log2(i + 1) / qmax;
+        let c = this.charge[i] + 2 * vy * dt;
+        if (c > 1) { c = 2 - c; vy = -vy; } else if (c < -1) { c = -2 - c; vy = -vy; }  
+        this.charge[i] = fpClamp(c, -1, 1); this.vy[i] = vy;
+        if (vx !== 0 || vy !== 0 || this.u[i] !== 0) any = true;
+      }
+      this.moving = any;
+    } else if (this.moving) {      
+      const k = Math.exp(-dt / 0.4); let any = false;
+      for (let i = 0; i < N; i++) {
+        this.vx[i] *= k; this.vy[i] *= k; this.u[i] *= k;
+        if (Math.abs(this.u[i]) < 1e-5) { this.u[i] = 0; this.vx[i] = 0; this.vy[i] = 0; } else any = true;
+      }
+      this.moving = any;
+    }
+    for (let r = 0; r < fire.length; r++) fire[r] /= N;
+    const rec = this.rec;
+    if (rec && this.ticks % rec.every === 0) {
+      rec.t.push(this.t); rec.fire.push(Float32Array.from(fire)); rec.f.push(Float32Array.from(this.freq));
+      rec.a.push(Float32Array.from(this.aNow)); rec.c.push(Float32Array.from(this.charge)); rec.band.push(Float32Array.from(this.bw));
+      rec.vx.push(Float32Array.from(this.vx)); rec.vy.push(Float32Array.from(this.vy)); rec.x.push(Float32Array.from(this.u, (u, i) => Math.log2(i + 1) / qmax + u)); rec.psi.push(this.order()); if (rec.pf) rec.pf.push(pfr || new Float32Array(N * this.rules.length));
+    }
+    this.ticks++;
+  }
+  render(L, R) {
+    const len = L.length, N = this.N, TWO_PI = 2 * Math.PI;
+    let pos = 0;
+    while (pos < len) {
+      if (this.left <= 0) { this.left = this.p.tick; this.tick(this.left); }
+      const n = Math.min(this.left, len - pos), nk = this.nk, nnorm = this.nnorm;
+      for (let k = pos; k < pos + n; k++) { L[k] = 0; R[k] = 0; }
+      for (let i = 0; i < N; i++) {
+        let ph = this.ph[i], inc = this.inc[i], amp = this.amp[i];
+        const dinc = this.dinc[i], damp = this.damp[i], bw = this.bw[i];
+        const pan = 0.5 + 0.3 * this.charge[i], gl = Math.cos(pan * Math.PI / 2), gr = Math.sin(pan * Math.PI / 2);
+        if (this.p.engine === 'granular') {    
+          const K = FP_VOICES, b = i * K, vRem = this.vRem, vLen = this.vLen, vOff = this.vOff, vDet = this.vDet, G = this.gstat;
+          const c1 = Math.sqrt(1 - bw), c2 = Math.sqrt(bw) * nnorm, noisy = bw > 1e-4, jit = this.jS[i], sc = this.sS[i] * 200;
+          let st = this.ns[i], nz = this.nz[i], next = this.gNext[i];
+          for (let k = pos; k < pos + n; k++) {
+            inc += dinc; amp += damp; ph += inc; if (ph >= 1) ph -= 1;
+            if (--next <= 0) {         
+              let v = -1; for (let q = 0; q < K; q++) if (vRem[b + q] <= 0) { v = b + q; break; }
+              st ^= st << 13; st ^= st >>> 17; st ^= st << 5; const u1 = st / 2147483648;
+              st ^= st << 13; st ^= st >>> 17; st ^= st << 5; const u2 = st / 2147483648;
+              if (v >= 0) { const cents = sc * u1; vLen[v] = vRem[v] = Math.max(8, Math.round(this.gLenS[i])); vOff[v] = 0; vDet[v] = Math.pow(2, cents / 1200) - 1; G.n++; G.log && G.log.push(this.t, i, cents, vLen[v]); G.absCents += Math.abs(cents); }
+              else G.dropped++;
+              next += Math.max(1, this.gPerS[i] * (1 + jit * u2));
+            }
+            let s = 0;
+            for (let q = b; q < b + K; q++) if (vRem[q] > 0) { vOff[q] += inc * vDet[q]; s += (0.5 - 0.5 * Math.cos(TWO_PI * (1 - vRem[q] / vLen[q]))) * Math.sin(TWO_PI * (ph + vOff[q])); vRem[q]--; }
+            if (noisy) { st ^= st << 13; st ^= st >>> 17; st ^= st << 5; nz += nk * (st / 2147483648 - nz); s *= (c1 + c2 * nz); }
+            s *= amp; L[k] += s * gl; R[k] += s * gr;
+          }
+          this.ns[i] = st; this.nz[i] = nz; this.gNext[i] = next;
+        } else if (bw > 1e-4) {      
+          const c1 = Math.sqrt(1 - bw), c2 = Math.sqrt(bw) * nnorm;
+          let st = this.ns[i], nz = this.nz[i];
+          for (let k = pos; k < pos + n; k++) {
+            inc += dinc; amp += damp; ph += inc; if (ph >= 1) ph -= 1;
+            st ^= st << 13; st ^= st >>> 17; st ^= st << 5;
+            nz += nk * (st / 2147483648 - nz);
+            const s = Math.sin(TWO_PI * ph) * amp * (c1 + c2 * nz);
+            L[k] += s * gl; R[k] += s * gr;
+          }
+          this.ns[i] = st; this.nz[i] = nz;
+        } else {
+          for (let k = pos; k < pos + n; k++) {
+            inc += dinc; amp += damp; ph += inc; if (ph >= 1) ph -= 1;
+            const s = Math.sin(TWO_PI * ph) * amp;
+            L[k] += s * gl; R[k] += s * gr;
+          }
+        }
+        this.ph[i] = ph; this.inc[i] = inc; this.amp[i] = amp;
+      }
+      for (let k = pos; k < pos + n; k++) { L[k] = Math.tanh(1.4 * L[k]); R[k] = Math.tanh(1.4 * R[k]); }
+      pos += n; this.left -= n;
+    }
+  }
+  snapshot() {
+    return { mode: 'words', f: Array.from(this.freq), a: Array.from(this.aNow), g: Array.from(this.charge, c => c < 0 ? 0 : 1), fire: Array.from(this.fire), time: this.t, tm: this.tm, ended: this.ended, engine: this.p.engine, dom: Array.from(this.dom), band: Array.from(this.bw), c: Array.from(this.charge), vx: Array.from(this.vx), vy: Array.from(this.vy), psi: this.order(), moving: this.moving };
+  }
+}
+
+function fpRenderOffline(cfg, seconds, opts) {
+  opts = opts || {};
+  const sr = cfg.sr || 48000, e = new WordParticles(sr, cfg.seed || 1);
+  for (const k of ['pitch', 'level', 'pulseRate', 'vibRate', 'timeSpan', 'timeHold', 'mode', 'engine', 'grainMs', 'grainRate', 'cruise', 'radius', 'stages']) if (cfg[k] !== undefined) e.p[k] = cfg[k];
+  if (cfg.rules) e.setRules(cfg.rules);
+  if (cfg.particles !== undefined) e.set('particles', cfg.particles); else e.init();
+  for (const w in (cfg.words || {})) if (w in e.words) e.words[w] = cfg.words[w];
+  for (const id in (cfg.ruleOn || {})) if (id in e.ruleOn) e.ruleOn[id] = !!cfg.ruleOn[id];
+  for (const id in (cfg.gain || {})) e.setGain(id, cfg.gain[id]);
+  const B = 128, bl = new Float32Array(B), br = new Float32Array(B);
+  const settle = Math.round((opts.settle === undefined ? 0.5 : opts.settle) * sr / B);
+  for (let i = 0; i < settle; i++) e.render(bl, br);
+  if (opts.preroll) { const np = Math.round(opts.preroll * sr / e.p.tick); for (let i = 0; i < np; i++) e.tick(e.p.tick); }    
+  if (opts.stateOnly) {          
+    const tr = e.startTrace(opts.traceEvery || 8, opts.perParticle), nt = Math.round(seconds * sr / e.p.tick);
+    for (let i = 0; i < nt; i++) e.tick(e.p.tick);
+    return { sr, trace: tr, pitch: e.p.pitch, particles: e.N, rules: e.rules.map(r => r.id), engine: e };
+  }
+  const trace = opts.trace === false ? null : e.startTrace(opts.traceEvery || 8, opts.perParticle);
+  const nb = Math.round(seconds * sr / B), L = new Float32Array(nb * B), R = new Float32Array(nb * B);
+  for (let i = 0; i < nb; i++) { e.render(bl, br); L.set(bl, i * B); R.set(br, i * B); }
+  return { sr, L, R, trace, pitch: e.p.pitch, particles: e.N, rules: e.rules.map(r => r.id) };
+}
+
+const FP_RANGES_2006 = [[200, 1000], [800, 1000], [20, 200], [400, 700], [150, 300]];
+class Particles2006 {
+  constructor(sr, seed) {
+    this.sr = sr; this.seed = seed || 1;
+    this.p = { period: 1.0, level: 0.5, maxdf: 0.001, timeSteps: 100, loopTime: 1 };
+    this.fis = null; this.fire = new Float32Array(0);
+    this.N = FP_RANGES_2006.length; this.step = 0; this.left = 0;
+    const mk = () => new Float64Array(this.N);
+    this.f = mk(); this.i = mk(); this.c = mk(); this.x = mk(); this.y = mk(); this.z = mk();
+    this.ph = mk(); this.inc = mk(); this.dinc = mk(); this.amp = mk(); this.damp = mk(); this.pan = mk(); this.dpan = mk();
+    this.tf = mk(); this.ta = mk(); this.tp = mk(); this.rampLeft = 0;
+    this.init();
+  }
+  init() {                       
+    const rnd = fpRng(this.seed++);
+    for (let k = 0; k < this.N; k++) {
+      this.f[k] = Math.floor(rnd() * 10) * 0.1; this.i[k] = Math.floor(rnd() * 10) * 0.1;
+      this.c[k] = Math.floor(rnd() * 20) * 0.1 - 1; this.x[k] = Math.floor(rnd() * 20) * 0.1 - 1;
+      this.y[k] = Math.floor(rnd() * 20) * 0.1 - 1; this.z[k] = Math.floor(rnd() * 20) * 0.1 - 1;
+    }
+    this.step = 0; this.left = 0;
+  }
+  setFis(text) { this.fis = new FisSystem(text); this.fire = new Float32Array(this.fis.sys.rules.length); }
+  set(key, v) { if (key in this.p) this.p[key] = v; }
+  hz(k) { const r = FP_RANGES_2006[k]; return r[0] + (r[1] - r[0]) * this.f[k]; }
+  tick() {
+    const N = this.N, p = this.p;
+    if (this.fis) {
+      const sys = this.fis.sys;
+      let fav = 0, cav = 0;
+      for (let k = 0; k < N; k++) { fav += this.hz(k); cav += this.c[k]; }
+      fav /= N; cav /= N;
+      const time = p.loopTime ? (this.step % p.timeSteps) / p.timeSteps : Math.min(1, this.step / p.timeSteps);
+      const next = []; this.fire.fill(0);
+      for (let k = 0; k < N; k++) {
+        const ei = fpClamp(1 - (Math.abs(this.hz(k) - fav) * p.maxdf + Math.abs(this.c[k] - cav)), 0, 1);
+        const st = { Frequency: this.f[k], Intensity: this.i[k], Charge: this.c[k], X: this.x[k], Y: this.y[k], Z: this.z[k], EI: ei, Time: time };
+        const out = this.fis.eval(sys.inputs.map(v => st[v.name] === undefined ? 0 : st[v.name]));
+        const nx = {}; sys.outputs.forEach((o, j) => { nx[o.name] = out[j]; });
+        next.push(nx);
+        for (let r = 0; r < this.fire.length; r++) this.fire[r] += this.fis.dof[r] / N;
+      }
+      const keep = (v, old, lo, hi) => (v === undefined || isNaN(v)) ? old : fpClamp(v, lo, hi);
+      for (let k = 0; k < N; k++) {  
+        const nx = next[k];
+        this.f[k] = keep(nx.Frequency, this.f[k], 0, 1); this.i[k] = keep(nx.Intensity, this.i[k], 0, 1);
+        this.c[k] = keep(nx.Charge, this.c[k], -1, 1); this.x[k] = keep(nx.X, this.x[k], -1, 1);
+        this.y[k] = keep(nx.Y, this.y[k], -1, 1); this.z[k] = keep(nx.Z, this.z[k], -1, 1);
+      }
+      this.time = time;
+    }
+    this.step++;
+    const ramp = Math.max(1, Math.round(Math.min(0.1, p.period) * this.sr));
+    for (let k = 0; k < N; k++) {
+      this.tf[k] = this.hz(k) / this.sr; this.ta[k] = this.i[k] * p.level * 0.4; this.tp[k] = 0.125 * this.x[k] + 0.125;
+      this.dinc[k] = (this.tf[k] - this.inc[k]) / ramp; this.damp[k] = (this.ta[k] - this.amp[k]) / ramp; this.dpan[k] = (this.tp[k] - this.pan[k]) / ramp;
+    }
+    this.rampLeft = ramp;
+  }
+  render(L, R) {
+    const len = L.length, N = this.N, TWO_PI = 2 * Math.PI;
+    for (let s = 0; s < len; s++) {
+      if (this.left <= 0) { this.left = Math.max(1, Math.round(this.p.period * this.sr)); this.tick(); }
+      const ramping = this.rampLeft > 0;
+      let l = 0, r = 0;
+      for (let k = 0; k < N; k++) {
+        if (ramping) { this.inc[k] += this.dinc[k]; this.amp[k] += this.damp[k]; this.pan[k] += this.dpan[k]; }
+        let ph = this.ph[k] + this.inc[k]; if (ph >= 1) ph -= 1; this.ph[k] = ph;
+        const v = Math.sin(TWO_PI * ph) * this.amp[k], a = TWO_PI * this.pan[k];
+        l += v * Math.cos(a); r += v * Math.sin(a);
+      }
+      if (ramping) this.rampLeft--;
+      L[s] = Math.tanh(l); R[s] = Math.tanh(r); this.left--;
+    }
+  }
+  snapshot() {
+    const f = [], a = [], g = [];
+    for (let k = 0; k < this.N; k++) { f.push(this.inc[k] * this.sr); a.push(this.amp[k]); g.push(k); }
+    return { mode: '2006', f, a, g, fire: Array.from(this.fire), time: this.time || 0, state: { f: Array.from(this.f), i: Array.from(this.i), c: Array.from(this.c), x: Array.from(this.x) } };
+  }
+}
+
+class FpEngine {
+  constructor(sr) { this.sr = sr; this.words = new WordParticles(sr, 1); this.old = new Particles2006(sr, 1); this.mode = 'words'; }
+  cur() { return this.mode === 'words' ? this.words : this.old; }
+  msg(m) {
+    if (m.type === 'mode') this.mode = m.value;
+    else if (m.type === 'set') (m.target === '2006' ? this.old : this.words).set(m.key, m.value);
+    else if (m.type === 'word') this.words.words[m.name] = m.value;
+    else if (m.type === 'rule') this.words.ruleOn[m.id] = m.on;
+    else if (m.type === 'gain') this.words.setGain(m.id, m.value);
+    else if (m.type === 'rules') this.words.setRules(m.rules);
+    else if (m.type === 'restart') { if (this.words.p.mode === 'finite') this.words.init(); else this.words.tw = 0; }    
+    else if (m.type === 'fis') this.old.setFis(m.text);
+    else if (m.type === 'init') this.cur().init();
+  }
+  render(L, R) { this.cur().render(L, R); }
+  snapshot() { return this.cur().snapshot(); }
+}
+
+if (typeof module !== 'undefined') module.exports = { parseFis, FisSystem, fisRuleText, WordParticles, Particles2006, FpEngine, FP_RULES, FP_WORDS, FP_PHASE4_RULES, FP_GAIN_MIN, FP_GAIN_MAX, fpRuleText, fpRenderOffline, fpRng, fpClamp, FP_CONDS, FP_EFFECTS, fpMakeRule, FP_GRAIN_WORDS, FP_GRAIN_OUTS, FP_FLOCK_WORDS, FP_FLOCK_OUTS, FP_FLOCK_RULES, FP_MARGIN, FP_COND_TEXT, fpPreroll, fpStageSets, fpStageMu };
+
+
+function fmFft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len, wr = Math.cos(ang), wi = Math.sin(ang), h = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < h; k++) {
+        const a = i + k, b = a + h;
+        const xr = re[b] * cr - im[b] * ci, xi = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - xr; im[b] = im[a] - xi; re[a] += xr; im[a] += xi;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+}
+const _fmHann = {};
+function fmHann(N) { if (!_fmHann[N]) { const w = new Float64Array(N); for (let i = 0; i < N; i++) w[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N); _fmHann[N] = w; } return _fmHann[N]; }
+function fmMean(a) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i]; return a.length ? s / a.length : NaN; }
+function fmStd(a) { const m = fmMean(a); let s = 0; for (let i = 0; i < a.length; i++) s += (a[i] - m) * (a[i] - m); return a.length ? Math.sqrt(s / a.length) : NaN; }
+
+class FmAnalysis {
+  constructor(L, R, sr, f0, trace, formants) {
+    this.sr = sr; this.f0 = f0; this.trace = trace || null; this.formants = formants || [1000, 2500];
+    this.L = L; this.R = R || L;
+    const n = L.length, x = new Float64Array(n);
+    for (let i = 0; i < n; i++) x[i] = 0.5 * (L[i] + this.R[i]);
+    this.x = x; this._c = {};
+  }
+  memo(k, f) { if (!(k in this._c)) this._c[k] = f(); return this._c[k]; }
+  spec(N) {                      
+    return this.memo('spec' + N, () => {
+      const x = this.x, w = fmHann(N), P = new Float64Array(N / 2 + 1), re = new Float64Array(N), im = new Float64Array(N);
+      let frames = 0;
+      for (let s = 0; s + N <= x.length || frames === 0; s += N / 2) {
+        for (let i = 0; i < N; i++) { re[i] = (s + i < x.length ? x[s + i] : 0) * w[i]; im[i] = 0; }
+        fmFft(re, im);
+        for (let k = 0; k <= N / 2; k++) P[k] += re[k] * re[k] + im[k] * im[k];
+        frames++;
+      }
+      for (let k = 0; k <= N / 2; k++) P[k] /= frames;
+      return P;
+    });
+  }
+  peaks(N) {                     
+    return this.memo('peaks' + N, () => {
+      const P = this.spec(N), out = []; let mx = 0;
+      for (let k = 1; k < P.length - 1; k++) if (P[k] > mx) mx = P[k];
+      for (let k = 2; k < P.length - 2; k++) {
+        if (P[k] > P[k - 1] && P[k] >= P[k + 1] && P[k] > mx * 1e-5) {
+          const a = Math.log(P[k - 1] + 1e-300), b = Math.log(P[k]), c = Math.log(P[k + 1] + 1e-300), d = 0.5 * (a - c) / (a - 2 * b + c);
+          out.push({ f: (k + d) * this.sr / N, p: P[k] });
+        }
+      }
+      return out;
+    });
+  }
+  harm(H) {                      
+    return this.memo('harm' + H, () => {
+      const x = this.x, n = x.length, sr = this.sr, f0 = this.f0;
+      const hop = Math.max(1, Math.round(sr / f0)), Lw = 2 * hop, frames = Math.max(0, Math.floor((n - Lw) / hop) + 1);
+      const amp = [], ph = [], pre = new Float64Array(n + 1), pim = new Float64Array(n + 1);
+      for (let h = 1; h <= H; h++) {
+        const w = 2 * Math.PI * h * f0 / sr, cw = Math.cos(w), sw = Math.sin(w);
+        let c = 1, s = 0;
+        for (let i = 0; i < n; i++) {
+          pre[i + 1] = pre[i] + x[i] * c; pim[i + 1] = pim[i] - x[i] * s;
+          const t = c * cw - s * sw; s = c * sw + s * cw; c = t;
+        }
+        const a = new Float64Array(frames), p = new Float64Array(frames);
+        for (let t = 0; t < frames; t++) {
+          const re = pre[t * hop + Lw] - pre[t * hop], im = pim[t * hop + Lw] - pim[t * hop];
+          a[t] = 2 * Math.hypot(re, im) / Lw; p[t] = Math.atan2(im, re);
+        }
+        amp.push(a); ph.push(p);
+      }
+      return { amp, ph, rate: sr / hop, frames, H };
+    });
+  }
+  envRms() {                     
+    return this.memo('envRms', () => {
+      const x = this.x, hop = Math.round(this.sr / 200), n = Math.floor(x.length / hop), e = new Float64Array(n);
+      for (let t = 0; t < n; t++) { let s = 0; for (let i = 0; i < hop; i++) s += x[t * hop + i] * x[t * hop + i]; e[t] = Math.sqrt(s / hop); }
+      return { e, rate: this.sr / hop };
+    });
+  }
+  envRect() {                    
+    return this.memo('envRect', () => {
+      const x = this.x, hop = Math.round(this.sr / 200), n = Math.floor(x.length / hop), e = new Float64Array(n), k = 1 - Math.exp(-1 / (0.008 * this.sr));
+      let y = 0;
+      for (let i = 0; i < n * hop; i++) { y += k * (Math.abs(x[i]) - y); if ((i + 1) % hop === 0) e[(i + 1) / hop - 1] = y; }
+      return { e, rate: this.sr / hop };
+    });
+  }
+}
+function fmModDepth(e, rate, lo, hi) {
+  const n = e.length, m = fmMean(e); if (!(m > 1e-12) || n < 8) return 0;
+  let pw = 0;
+  const k0 = Math.max(1, Math.ceil(lo * n / rate)), k1 = Math.min(Math.floor(n / 2), Math.floor(hi * n / rate));
+  for (let k = k0; k <= k1; k++) {
+    let re = 0, im = 0; const w = 2 * Math.PI * k / n;
+    for (let t = 0; t < n; t++) { const d = e[t] - m; re += d * Math.cos(w * t); im -= d * Math.sin(w * t); }
+    const a = 2 * Math.hypot(re, im) / n; pw += a * a / 2;
+  }
+  return Math.sqrt(2 * pw) / m;
+}
+
+const FM = {
+  oddEvenDb(A) { const h = A.harm(13); let o = 0, e = 0; for (let k = 2; k <= 13; k++) { let s = 0; const a = h.amp[k - 1]; for (let t = 0; t < a.length; t++) s += a[t] * a[t]; if (k % 2) o += s; else e += s; } return 10 * Math.log10((o + 1e-20) / (e + 1e-20)); },
+  oddSharePeaks(A) { let o = 0, e = 0; for (const p of A.peaks(16384)) { const k = Math.round(p.f / A.f0); if (k < 2 || k > 13) continue; if (k % 2) o += p.p; else e += p.p; } return o + e > 0 ? o / (o + e) : NaN; },
+  formantShare(A) { const N = 4096, P = A.spec(N); let inb = 0, all = 0; for (let k = 1; k < P.length; k++) { const f = k * A.sr / N; if (f < 50 || f > 10000) continue; all += P[k]; for (const fc of A.formants) if (Math.abs(Math.log2(f / fc)) < 0.25) { inb += P[k]; break; } } return all > 0 ? inb / all : NaN; },
+  formantContrastDb(A) {
+    const H = Math.min(60, Math.floor(5000 / A.f0)), h = A.harm(H), fs = A.formants, valleys = [fs[0] / 1.6, Math.sqrt(fs[0] * fs[1]), fs[1] * 1.6];
+    const near = [], far = [];
+    for (let k = 1; k <= H; k++) { const f = k * A.f0, db = 20 * Math.log10(fmMean(h.amp[k - 1]) + 1e-9); if (fs.some(fc => Math.abs(Math.log2(f / fc)) < 0.25)) near.push(db); else if (valleys.some(v => Math.abs(Math.log2(f / v)) < 0.2)) far.push(db); }
+    return near.length && far.length ? fmMean(near) - fmMean(far) : NaN;
+  },
+  inharmCents(A) { let s = 0, w = 0; for (const p of A.peaks(16384)) { if (p.f < 1.5 * A.f0 || p.f > Math.min(13.5 * A.f0, 0.45 * A.sr)) continue; const k = Math.round(p.f / A.f0); s += p.p * Math.abs(1200 * Math.log2(p.f / (k * A.f0))); w += p.p; } return w > 0 ? s / w : NaN; },
+  periodicity(A) {
+    const x = A.x, W = 8192, lag0 = A.sr / A.f0, vals = [];
+    for (let f = 0; f < 4; f++) {
+      const s0 = Math.floor((x.length - W - Math.ceil(lag0 * 1.05) - 1) * f / 3); if (s0 < 0) break;
+      let best = -1;
+      for (let lag = Math.floor(lag0 * 0.97); lag <= Math.ceil(lag0 * 1.03); lag++) { let ab = 0, aa = 0, bb = 0; for (let i = 0; i < W; i++) { const a = x[s0 + i], b = x[s0 + i + lag]; ab += a * b; aa += a * a; bb += b * b; } const r = ab / Math.sqrt(aa * bb + 1e-30); if (r > best) best = r; }
+      vals.push(best);
+    }
+    return fmMean(vals);
+  },
+  slowMod(A) { const e = A.envRms(); return fmModDepth(e.e, e.rate, 0.5, 12); },
+  envAutocorr(A) {              
+    const E = A.envRect(), e = E.e, n = e.length, m = fmMean(e); if (!(m > 1e-12)) return 0;
+    let best = 0;
+    for (let lag = Math.round(E.rate / 12); lag <= Math.min(Math.round(E.rate * 2), n >> 1); lag++) { let s = 0; for (let t = 0; t + lag < n; t++) s += (e[t] - m) * (e[t + lag] - m); const r = s / (n - lag); if (r > best) best = r; }
+    return Math.sqrt(2 * best) / m;
+  },
+  shimmer(A) {
+    const h = A.harm(13), F = h.frames; if (F < 16) return NaN;
+    const tot = new Float64Array(F); for (let k = 0; k < 13; k++) for (let t = 0; t < F; t++) tot[t] += h.amp[k][t] * h.amp[k][t];
+    let s = 0, w = 0; const rel = new Float64Array(F);
+    for (let k = 0; k < 13; k++) { const m = fmMean(h.amp[k]); for (let t = 0; t < F; t++) rel[t] = h.amp[k][t] / Math.sqrt(tot[t] + 1e-20); s += m * fmModDepth(rel, h.rate, 4, 20); w += m; }
+    return w > 0 ? s / w : NaN;
+  },
+  flux(A) {
+    const x = A.x, N = 2048, hop = 512, w = fmHann(N), re = new Float64Array(N), im = new Float64Array(N); let prev = null, s = 0, c = 0;
+    for (let st = 0; st + N <= x.length; st += hop) {
+      for (let i = 0; i < N; i++) { re[i] = x[st + i] * w[i]; im[i] = 0; } fmFft(re, im);
+      const mag = new Float64Array(N / 2); let nrm = 0; for (let k = 0; k < N / 2; k++) { mag[k] = Math.hypot(re[k], im[k]); nrm += mag[k] * mag[k]; }
+      nrm = Math.sqrt(nrm) + 1e-20; for (let k = 0; k < N / 2; k++) mag[k] /= nrm;
+      if (prev) { let d = 0; for (let k = 0; k < N / 2; k++) d += (mag[k] - prev[k]) * (mag[k] - prev[k]); s += Math.sqrt(d); c++; }
+      prev = mag;
+    }
+    return c ? s / c : NaN;
+  },
+  flatnessDb(A) { const N = 4096, P = A.spec(N); let lg = 0, ar = 0, c = 0; for (let k = 1; k < P.length; k++) { const f = k * A.sr / N; if (f < 100 || f > 10000) continue; lg += Math.log(P[k] + 1e-300); ar += P[k]; c++; } return 10 * Math.log10(Math.exp(lg / c) / (ar / c)); },
+  noiseShare(A) { const N = 16384, P = A.spec(N), bw = A.sr / N; let eh = 0, en = 0; for (let k = 1; k < P.length; k++) { const f = k * bw; if (f < 50 || f > 10000) continue; const h = Math.round(f / A.f0); if (h >= 1 && Math.abs(f - h * A.f0) / bw <= 3) eh += P[k]; else en += P[k]; } return eh + en > 0 ? en / (eh + en) : NaN; },
+  hnrDb(A) { const N = 16384, P = A.spec(N), bw = A.sr / N; let eh = 0, en = 0; for (let k = 1; k < P.length; k++) { const f = k * bw; if (f < 50 || f > 10000) continue; const d = Math.abs(f - Math.round(f / A.f0) * A.f0) / bw; if (d <= 3 && Math.round(f / A.f0) >= 1) eh += P[k]; else en += P[k]; } return Math.max(-80, Math.min(80, 10 * Math.log10((eh + 1e-30) / (en + 1e-30)))); },
+  _stateFm(A) {
+    return A.memo('stateFm', () => {
+      const tr = A.trace; if (!tr || tr.f.length < 4) return { common: NaN, own: NaN };
+      const T = tr.f.length, N = tr.f[0].length, dev = [];
+      for (let i = 0; i < N; i++) { const d = new Float64Array(T); let ok = true; for (let t = 0; t < T; t++) { const f = tr.f[t][i]; if (!(f > 0)) { ok = false; break; } d[t] = 1200 * Math.log2(f / ((i + 1) * A.f0)); } if (!ok) continue; const m = fmMean(d); for (let t = 0; t < T; t++) d[t] -= m; dev.push(d); }
+      if (!dev.length) return { common: NaN, own: NaN };
+      const com = new Float64Array(T); for (const d of dev) for (let t = 0; t < T; t++) com[t] += d[t] / dev.length;
+      let own = 0; const r = new Float64Array(T); for (const d of dev) { for (let t = 0; t < T; t++) r[t] = d[t] - com[t]; own += fmStd(r) / dev.length; }
+      return { common: fmStd(com), own };
+    });
+  },
+  fusedState(A) { return FM._stateFm(A).common; },
+  swarmState(A) { return FM._stateFm(A).own; },
+  _audioFm(A) {
+    return A.memo('audioFm', () => {
+      const h = A.harm(13), F = h.frames, tracks = [], wts = []; if (F < 8) return { common: NaN, own: NaN };
+      for (let k = 1; k <= 10; k++) {
+        const a = h.amp[k - 1], p = h.ph[k - 1], m = fmMean(a); if (!(m > 1e-5)) continue;
+        const d = new Float64Array(F - 1), ok = new Uint8Array(F - 1);
+        for (let t = 1; t < F; t++) { let dp = p[t] - p[t - 1]; while (dp > Math.PI) dp -= 2 * Math.PI; while (dp < -Math.PI) dp += 2 * Math.PI; d[t - 1] = 1200 * Math.log2(Math.max(0.5, 1 + dp * h.rate / (2 * Math.PI) / (k * A.f0))); ok[t - 1] = a[t] > 0.25 * m && a[t - 1] > 0.25 * m ? 1 : 0; }
+        tracks.push({ d, ok }); wts.push(m);
+      }
+      if (tracks.length < 2) return { common: NaN, own: NaN };
+      const T = F - 1, com = new Float64Array(T), cok = new Uint8Array(T);
+      for (let t = 0; t < T; t++) { let s = 0, c = 0; for (const tr of tracks) if (tr.ok[t]) { s += tr.d[t]; c++; } if (c >= 2) { com[t] = s / c; cok[t] = 1; } }
+      const cs = []; for (let t = 0; t < T; t++) if (cok[t]) cs.push(com[t]);
+      let own = 0, oc = 0; for (const tr of tracks) { const r = []; for (let t = 0; t < T; t++) if (tr.ok[t] && cok[t]) r.push(tr.d[t] - com[t]); if (r.length > 4) { own += fmStd(r); oc++; } }
+      return { common: fmStd(cs), own: oc ? own / oc : NaN };
+    });
+  },
+  fusedAudio(A) { return FM._audioFm(A).common; },
+  swarmAudio(A) { return FM._audioFm(A).own; },
+  _envFast(A) {                  
+    return A.memo('envFast', () => {
+      const x = A.x, hop = Math.round(A.sr / 1000), W = Math.max(hop, Math.round(A.sr / A.f0)), n = Math.max(0, Math.floor((x.length - W) / hop)), e = new Float64Array(n), ps = new Float64Array(x.length + 1);
+      for (let i = 0; i < x.length; i++) ps[i + 1] = ps[i] + x[i] * x[i];
+      for (let t = 0; t < n; t++) e[t] = Math.sqrt(Math.max(0, ps[t * hop + W] - ps[t * hop]) / W);
+      const srt = Float64Array.from(e).sort(); return { e, rate: A.sr / hop, p95: n ? srt[Math.floor(0.95 * (n - 1))] : 0, mean: fmMean(e) };
+    });
+  },
+  fastMod(A) {                   
+    const E = FM._envFast(A), e = E.e, n = Math.min(e.length, 2048), m = fmMean(e.subarray(0, n)); if (!(m > 1e-12)) return 0;
+    const re = new Float64Array(2048), im = new Float64Array(2048); for (let t = 0; t < n; t++) re[t] = e[t] - m; fmFft(re, im);
+    let pw = 0; for (let k = Math.ceil(15 * 2048 / E.rate); k <= Math.floor(150 * 2048 / E.rate); k++) { const a = 2 * Math.hypot(re[k], im[k]) / n; pw += a * a / 2; }
+    return Math.sqrt(2 * pw) / m;
+  },
+  envCrest(A) { const E = FM._envFast(A); return E.mean > 1e-12 ? E.p95 / E.mean : NaN; },     
+  silenceShare(A) { const E = FM._envFast(A), th = 0.1 * E.p95; let c = 0; for (let t = 0; t < E.e.length; t++) if (E.e[t] < th) c++; return E.e.length ? c / E.e.length : NaN; },  
+  eventRate(A) {                 
+    const E = FM._envFast(A), e = E.e, hi = 0.5 * E.p95, lo = 0.2 * E.p95; let up = false, c = 0; for (let t = 0; t < e.length; t++) { if (!up && e[t] > hi) { up = true; c++; } else if (up && e[t] < lo) up = false; } return e.length ? c * E.rate / e.length : NaN; },
+  scatterState(A) { const g = A.trace && A.trace.grain; return g && g.n ? g.absCents / g.n : 0; },      
+  orderState(A) { const tr = A.trace; if (!tr || !tr.psi || !tr.psi.length) return NaN; return fmMean(tr.psi); },    
+  speedState(A) {                
+    const tr = A.trace; if (!tr || !tr.vx || !tr.vx.length) return NaN; let s = 0, c = 0;
+    for (let t = 0; t < tr.vx.length; t++) for (let i = 0; i < tr.vx[t].length; i++) { s += Math.hypot(tr.vx[t][i], tr.vy[t][i]); c++; }
+    return c ? s / c / tr.cruise : NaN;
+  },
+  stillState(A) { const s = FM.speedState(A); return Number.isFinite(s) ? 1 - Math.min(1, s) : NaN; },     
+  gatherState(A) {               
+    const tr = A.trace; if (!tr || !tr.x || !tr.x.length) return NaN; const LX = 1.3, r = tr.radius; let s = 0, c = 0;
+    for (let t = 0; t < tr.x.length; t += Math.max(1, Math.floor(tr.x.length / 24))) { const X = tr.x[t], C = tr.c[t], N = X.length;
+      for (let i = 0; i < N; i++) { let n = 0; for (let j = 0; j < N; j++) { if (j === i) continue; let dx = X[j] - X[i]; dx -= LX * Math.round(dx / LX); const d = Math.hypot(dx, 0.5 * (C[j] - C[i])); if (d < r) n += 1 - d / r; } s += n; c++; } }
+    return c ? s / c : NaN;
+  },
+  kickState(A) {                 
+    const tr = A.trace; if (!tr || !tr.vx || tr.vx.length < 3) return NaN; let s = 0, c = 0; const dt = 1 / tr.rate;
+    for (let t = 1; t < tr.vx.length; t++) for (let i = 0; i < tr.vx[t].length; i++) { const dx = tr.vx[t][i] - tr.vx[t - 1][i], dy = tr.vy[t][i] - tr.vy[t - 1][i]; s += dx * dx + dy * dy; c++; }
+    return c ? Math.sqrt(s / c / dt) / tr.cruise : 0;
+  },
+  _logSpec(A) {                  
+    return A.memo('logSpec', () => {
+      const x = A.x, N = 8192, hop = 2048, w = fmHann(N), re = new Float64Array(N), im = new Float64Array(N), fr = [], G = Math.floor(48 * Math.log2(6000 / 150));
+      for (let st = 0; st + N <= x.length; st += hop) {
+        for (let i = 0; i < N; i++) { re[i] = x[st + i] * w[i]; im[i] = 0; } fmFft(re, im);
+        const g = new Float64Array(G);
+        for (let k = 0; k < G; k++) { const b = 150 * Math.pow(2, k / 48) * N / A.sr, b0 = Math.floor(b), fa = b - b0; g[k] = (1 - fa) * Math.hypot(re[b0], im[b0]) + fa * Math.hypot(re[b0 + 1], im[b0 + 1]); }
+        fr.push(g);
+      }
+      return fr;
+    });
+  },
+  _shift(A) {                    
+    return A.memo('shift', () => {
+      const fr = FM._logSpec(A), lag = 4, S = 8; let rig = 0, gain = 0, c = 0;
+      for (let t = 0; t + lag < fr.length; t++) { const a = fr[t], b = fr[t + lag], G = a.length; let best = -1, zero = 0;
+        for (let s = -S; s <= S; s++) { let ma = 0, mb = 0, n = 0; for (let k = S; k < G - S; k++) { ma += a[k]; mb += b[k + s]; n++; } ma /= n; mb /= n; let ab = 0, aa = 0, bb = 0; for (let k = S; k < G - S; k++) { const u = a[k] - ma, v = b[k + s] - mb; ab += u * v; aa += u * u; bb += v * v; } const r = aa > 0 && bb > 0 ? ab / Math.sqrt(aa * bb) : 0; if (r > best) best = r; if (s === 0) zero = r; }
+        rig += best; gain += best - zero; c++; }
+      return { rigidity: c ? rig / c : NaN, gain: c ? gain / c : NaN };
+    });
+  },
+  rigidity(A) { return FM._shift(A).rigidity; },     
+  glideGain(A) { return FM._shift(A).gain; },        
+  specOccupancy(A) {             
+    const fr = FM._logSpec(A); let tot = 0, c = 0;
+    for (let t = 0; t < fr.length; t += 2) { const e = Float64Array.from(fr[t], v => v * v).sort().reverse(); let s = 0, all = 0; for (const v of e) all += v; if (!(all > 0)) continue; let k = 0; while (k < e.length && s < 0.9 * all) s += e[k++]; tot += k / e.length; c++; }
+    return c ? tot / c : NaN;
+  },
+  chargeSpread(A) { const tr = A.trace; if (!tr || !tr.c.length) return NaN; return fmStd(tr.c[tr.c.length - 1]); },
+  stereoWidth(A) { let d = 0, s = 0; for (let i = 0; i < A.L.length; i++) { const a = A.L[i], b = A.R[i]; d += (a - b) * (a - b); s += (a + b) * (a + b); } return s > 0 ? Math.sqrt(d / s) : NaN; }
+};
+
+const FM_WORDS = {
+  hollow:     { tune: 'oddEvenDb',    check: 'oddSharePeaks',     checkDir: 1,  full: 30,  unit: 'dB' },
+  nasal:      { tune: 'formantShare', check: 'formantContrastDb', checkDir: 1,  full: 0.8, unit: 'share' },
+  metallic:   { tune: 'inharmCents',  check: 'periodicity',       checkDir: -1, full: 20,  unit: 'cents' },
+  fused:      { tune: 'fusedState',   check: 'fusedAudio',        checkDir: 1,  full: 20,  unit: 'cents (state)' },
+  swarming:   { tune: 'swarmState',   check: 'swarmAudio',        checkDir: 1,  full: 30,  unit: 'cents (state)' },
+  pulsing:    { tune: 'slowMod',      check: 'envAutocorr',       checkDir: 1,  full: 1.0, unit: 'depth' },
+  shimmering: { tune: 'shimmer',      check: 'flux',              checkDir: 1,  full: 0.8, unit: 'depth' },
+  airy:       { tune: 'noiseShare',   check: 'flatnessDb',        checkDir: 1,  full: 0.15, unit: 'share' },
+  grainy:     { tune: 'fastMod',      check: 'envCrest',          checkDir: 1,  full: 1.4,  unit: 'depth' },
+  sparse:     { tune: 'silenceShare', check: 'eventRate',         checkDir: -1, full: 0.3,  unit: 'share of time' },
+  scattered:  { tune: 'scatterState', check: 'noiseShare',        checkDir: 1,  full: 70,   unit: 'cents (state)' },
+  drifting:   { tune: 'speedState',   check: 'noiseShare',        checkDir: 1,  full: 1.0,  unit: 'cruise speeds (state)' },
+  aligned:    { tune: 'orderState',   check: 'glideGain',         checkDir: 1,  full: 0.95, unit: 'polarization (state)' },
+  gathered:   { tune: 'gatherState',  check: 'specOccupancy',     checkDir: -1, full: 9,    unit: 'near neighbours (state)' },
+  calm:       { tune: 'stillState',   check: 'flux',              checkDir: -1, full: 1,    unit: 'stillness (state)' },
+  agitated:   { tune: 'kickState',    check: 'flux',              checkDir: 1,  full: 5,    unit: 'cruise speeds per root s (state)' }
+};
+function fmAnalyse(o, formants) { return new FmAnalysis(o.L, o.R, o.sr, o.pitch, o.trace, formants); }
+function fmAll(A) { const out = {}; for (const k of Object.keys(FM)) if (k[0] !== '_') out[k] = FM[k](A); return out; }
+
+if (typeof module !== 'undefined') module.exports = { FM, FM_WORDS, FmAnalysis, fmAnalyse, fmAll, fmFft, fmMean, fmStd, fmModDepth };
+
+
+var _ftC = (typeof require !== 'undefined' && typeof module !== 'undefined') ? require('./core.js') : null;
+var _ftM = (typeof require !== 'undefined' && typeof module !== 'undefined') ? require('./measures.js') : null;
+function ftDeps() {
+  if (_ftC) return { FP_RULES: _ftC.FP_RULES, FP_WORDS: _ftC.FP_WORDS, lo: _ftC.FP_GAIN_MIN, hi: _ftC.FP_GAIN_MAX, render: _ftC.fpRenderOffline, preroll: _ftC.fpPreroll, stageSets: _ftC.fpStageSets, FLOCK: _ftC.FP_FLOCK_WORDS, FM: _ftM.FM, FM_WORDS: _ftM.FM_WORDS, analyse: _ftM.fmAnalyse };
+  return { FP_RULES, FP_WORDS, lo: FP_GAIN_MIN, hi: FP_GAIN_MAX, render: fpRenderOffline, preroll: fpPreroll, stageSets: fpStageSets, FLOCK: FP_FLOCK_WORDS, FM, FM_WORDS, analyse: fmAnalyse };
+}
+function ftMeasure(cfg, seconds, extra) {     
+  const D = ftDeps(), pre = D.preroll(cfg), o = D.render(cfg, seconds || 3, pre ? { preroll: pre } : undefined), A = D.analyse(o), m = {};
+  for (const w of D.FP_WORDS) m[w] = D.FM[D.FM_WORDS[w].tune](A);
+  if (extra) for (const k of extra) m[k] = D.FM[k](A);
+  return m;
+}
+function* ftTuneSteps(cfg, opts) {
+  opts = opts || {};
+  const D = ftDeps(), seconds = opts.seconds || 3, maxEvals = opts.maxEvals || 90, t0 = Date.now();
+  const words = Object.assign({}, cfg.words || {}), asked = D.FP_WORDS.filter(w => words[w] > 0);
+  const RULES = cfg.rules && cfg.rules.length ? cfg.rules : D.FP_RULES;     
+  const gain = {}; for (const r of RULES) gain[r.id] = (cfg.gain && cfg.gain[r.id]) || 1;
+  const start = Object.assign({}, gain);
+  const ruleOn = cfg.ruleOn || {};
+  const free = RULES.filter(r => asked.includes(r.word) && ruleOn[r.id] !== false).map(r => r.id);
+  let evals = 0;
+  const measure = g => { evals++; return ftMeasure(Object.assign({}, cfg, { words, gain: g }), seconds); };
+  const none = {}; for (const w of D.FP_WORDS) none[w] = 0;
+  const plain = ftMeasure(Object.assign({}, cfg, { words: none, gain }), seconds);
+  const target = {}, scale = {};
+  for (const w of asked) { const full = D.FM_WORDS[w].full; scale[w] = Math.abs(full - plain[w]) || 1; target[w] = plain[w] + words[w] * (full - plain[w]); }
+  const lossOf = m => { let s = 0; for (const w of asked) { const e = (m[w] - target[w]) / scale[w]; s += Number.isFinite(e) ? e * e : 4; } return asked.length ? s / asked.length : 0; };
+  let cur = measure(gain), loss = lossOf(cur);
+  const before = cur, loss0 = loss, history = [{ evals, loss }], sens = {};
+  for (const id of free) sens[id] = {};
+  let step = opts.step || 1.5;
+  yield { evals, loss, gain: Object.assign({}, gain) };
+  while (asked.length && free.length && evals < maxEvals && step > 1.04 && loss > 1e-4) {
+    let moved = false;
+    for (const id of free) {
+      if (evals >= maxEvals) break;
+      const g0 = gain[id], trials = [];
+      for (const g1 of [Math.min(D.hi, g0 * step), Math.max(D.lo, g0 / step)]) {
+        if (Math.abs(g1 - g0) < 1e-9) { trials.push(null); continue; }
+        const g = Object.assign({}, gain); g[id] = g1; const m = measure(g); trials.push({ g1, m, loss: lossOf(m) });
+      }
+      const up = trials[0] || { g1: g0, m: cur }, dn = trials[1] || { g1: g0, m: cur };
+      if (up.g1 > dn.g1) for (const w of D.FP_WORDS) { const d = (up.m[w] - dn.m[w]) / Math.log2(up.g1 / dn.g1); if (Number.isFinite(d)) (sens[id][w] = sens[id][w] || []).push(d); }
+      let best = null; for (const t of trials) if (t && t.loss < loss - 1e-7 && (!best || t.loss < best.loss)) best = t;
+      if (best) { gain[id] = best.g1; cur = best.m; loss = best.loss; moved = true; history.push({ evals, loss, id, gain: best.g1 }); }
+      yield { evals, loss, gain: Object.assign({}, gain) };
+    }
+    if (!moved) step = Math.sqrt(step);
+  }
+  const report = { asked, free, words, gainStart: start, gain, plain, target, scale, before, after: cur, loss0, loss1: loss, evals, ms: Date.now() - t0, history, sens: {}, notReached: [], atBound: [] };
+  for (const id of free) { report.sens[id] = {}; for (const w in sens[id]) { const a = sens[id][w]; report.sens[id][w] = a.reduce((x, y) => x + y, 0) / a.length; } }
+  for (const w of asked) if (Math.abs(cur[w] - target[w]) / scale[w] > 0.1) report.notReached.push(w);     // more than 10 % of the word's range away
+  for (const id of free) if (gain[id] <= D.lo * 1.001 || gain[id] >= D.hi * 0.999) report.atBound.push(id);
+  return report;
+}
+function ftTune(cfg, opts) { const it = ftTuneSteps(cfg, opts); let r = it.next(); while (!r.done) r = it.next(); return r.value; }
+
+if (typeof module !== 'undefined') module.exports = { ftTune, ftTuneSteps, ftMeasure };
+
+function ftCourse(cfg, opts) {
+  opts = opts || {};
+  const D = ftDeps(), flock = D.preroll(Object.assign({}, cfg, { mode: 'loop', timeHold: -1 })) > 0, seconds = opts.seconds || (flock ? 30 : 9);     
+  const o = D.render(Object.assign({}, cfg, { mode: 'loop', timeSpan: seconds, timeHold: opts.hold === undefined ? -1 : opts.hold }), seconds, { settle: 0 });      
+  const n = o.L.length, out = {}, tr = o.trace;
+  for (const w of D.FP_WORDS) out[w] = [];
+  for (let k = 0; k < 3; k++) {
+    const a = Math.floor(k * n / 3), b = Math.floor((k + 1) * n / 3), ta = a / o.sr, tb = b / o.sr, idx = [];
+    for (let i = 0; i < tr.t.length; i++) if (tr.t[i] >= ta && tr.t[i] < tb) idx.push(i);
+    const sub = { t: idx.map(i => tr.t[i]), f: idx.map(i => tr.f[i]), a: idx.map(i => tr.a[i]), c: idx.map(i => tr.c[i]), fire: idx.map(i => tr.fire[i]), band: idx.map(i => tr.band[i]), grain: null, vx: idx.map(i => tr.vx[i]), vy: idx.map(i => tr.vy[i]), x: idx.map(i => tr.x[i]), psi: idx.map(i => tr.psi[i]), cruise: tr.cruise, radius: tr.radius, rate: tr.rate };
+    const A = D.analyse({ L: o.L.subarray(a, b), R: o.R.subarray(a, b), sr: o.sr, pitch: o.pitch, trace: sub });
+    for (const w of D.FP_WORDS) out[w].push(w === 'scattered' ? NaN : D.FM[D.FM_WORDS[w].tune](A));
+  }
+  return out;
+}
+function ftCourseClaim(rules) {
+  const D = ftDeps(), claim = {};
+  for (const w of D.FP_WORDS) { let up = false, down = false; for (const r of (rules || D.FP_RULES)) if (r.word === w) { if (r.ante.some(k => k === 'time.late' || k === 'time.end')) up = true; if (r.ante.some(k => k === 'time.early' || k === 'time.start')) down = true; } claim[w] = up && !down ? 1 : down && !up ? -1 : 0; }
+  return claim;
+}
+
+function ftStages(cfg, plan, opts) {
+  opts = opts || {};
+  const D = ftDeps(), T = plan.duration, sets = D.stageSets(plan.stages), c = Object.assign({}, cfg, { mode: 'finite', timeSpan: T, timeHold: -1, engine: plan.engine, stages: plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })) });
+  const o = D.render(c, T, { settle: 0 }), tr = o.trace, anyFlock = plan.stages.some(x => D.FLOCK.some(w => x.words[w] > 0)),
+    used = D.FP_WORDS.filter(w => plan.stages.some(x => x.words[w] > 0) && w !== 'scattered' && !(w === 'swarming' && anyFlock));
+  const plain = opts.plain || ftMeasure({ seed: cfg.seed, engine: plan.engine, pitch: cfg.pitch, particles: cfg.particles, words: {} }, 3, used.map(w => D.FM_WORDS[w].check));
+  const base = 1 / Math.sqrt(o.particles), res = [];
+  sets.forEach((s, k) => {
+    let t0 = (s.a + s.ha) * T, t1 = (s.b - s.hb) * T; if (t1 - t0 < 0.6) { const m = 0.5 * (s.a + s.b) * T; t0 = Math.max(0, m - 0.3); t1 = Math.min(T, m + 0.3); }
+    const a = Math.floor(t0 * o.sr), b = Math.min(o.L.length, Math.floor(t1 * o.sr)), idx = []; for (let i = 0; i < tr.t.length; i++) if (tr.t[i] >= t0 && tr.t[i] < t1) idx.push(i);
+    const pick = arr => idx.map(i => arr[i]), sub = { t: pick(tr.t), f: pick(tr.f), a: pick(tr.a), c: pick(tr.c), fire: pick(tr.fire), band: pick(tr.band), grain: null, vx: pick(tr.vx), vy: pick(tr.vy), x: pick(tr.x), psi: pick(tr.psi), cruise: tr.cruise, radius: tr.radius, rate: tr.rate };
+    const A = D.analyse({ L: o.L.subarray(a, b), R: o.R.subarray(a, b), sr: o.sr, pitch: o.pitch, trace: sub }), st = plan.stages[k], words = {}; let e = 0;
+    for (let i = a; i < b; i++) e += o.L[i] * o.L[i] + o.R[i] * o.R[i];
+    const moving = D.FLOCK.some(w => st.words[w] > 0);
+    for (const w of used) { const W = D.FM_WORDS[w], d = st.words[w] || 0, got = D.FM[W.tune](A), chk = D.FM[W.check](A), flock = D.FLOCK.includes(w);
+      const zero = flock ? (w === 'aligned' && moving ? base : w === 'gathered' ? plain[w] : 0) : plain[w], target = w === 'calm' && !d && !moving ? got : zero + d * (W.full - zero),     
+        range = Math.abs(W.full - (flock && w !== 'gathered' ? 0 : plain[w])) || 1;
+      words[w] = { asked: d, got, target, err: Number.isFinite(got) ? Math.min(2, Math.abs(got - target) / range) : NaN, check: chk, range }; }
+    res.push({ name: st.name, t0, t1, loud: st.loud, levelDb: 10 * Math.log10(e / (2 * Math.max(1, b - a)) + 1e-12), words });
+  });
+  const top = Math.max(...res.map(r => r.levelDb)); let ne = 0, se = 0; const order = [], check = [], level = [];
+  for (const r of res) { if (r.loud === 'silent') continue; for (const w of used) if (Number.isFinite(r.words[w].err)) { se += r.words[w].err; ne++; } }     
+  for (let k = 1; k < res.length; k++) for (const w of used) { if (res[k].loud === 'silent' || res[k - 1].loud === 'silent') continue; const dd = res[k].words[w].asked - res[k - 1].words[w].asked; if (Math.abs(dd) < 0.25) continue;
+    const dg = (res[k].words[w].got - res[k - 1].words[w].got) / res[k].words[w].range, dc = res[k].words[w].check - res[k - 1].words[w].check, dir = D.FM_WORDS[w].checkDir;
+    order.push({ word: w, from: k, to: k + 1, asked: dd, moved: dg, ok: Math.sign(dg) === Math.sign(dd) && Math.abs(dg) >= 0.1 }); check.push({ word: w, from: k, to: k + 1, ok: Math.sign(dc * dir) === Math.sign(dd) }); }
+  res.forEach((r, k) => { if (r.loud === 'silent') level.push({ stage: k + 1, under: top - r.levelDb, ok: top - r.levelDb >= 30 }); else if (r.loud === 'soft') level.push({ stage: k + 1, under: top - r.levelDb, ok: top - r.levelDb >= 6 }); });
+  const cnt = a => ({ ok: a.filter(x => x.ok).length, n: a.length, list: a });
+  return { stages: res, err: ne ? se / ne : NaN, order: cnt(order), check: cnt(check), level: cnt(level), plain, sound: opts.keep ? o : null };
+}
+function ftTuneStages(cfg, plan, opts) {
+  opts = opts || {};
+  const D = ftDeps(), rules = cfg.rules, groups = {}; for (const r of rules) if (r.stage && r.word !== 'shape') (groups[r.word + '@' + r.stage] = groups[r.word + '@' + r.stage] || []).push(r.id);
+  const keys = Object.keys(groups), mult = {}; for (const k of keys) mult[k] = 1;
+  const gainOf = m => { const g = {}; for (const k of keys) for (const id of groups[k]) g[id] = m[k]; return g; };
+  let evals = 0, plain = null; const run = m => { evals++; const r = ftStages(Object.assign({}, cfg, { gain: gainOf(m) }), plan, { plain }); plain = r.plain; return r; };
+  const first = run(mult); let cur = first, step = 1.6; const maxEvals = opts.maxEvals || 30;
+  while (keys.length && evals < maxEvals && step > 1.08) { let moved = false;
+    for (const k of keys) { if (evals >= maxEvals) break; let best = null;
+      for (const g1 of [Math.min(D.hi, mult[k] * step), Math.max(D.lo, mult[k] / step)]) { if (Math.abs(g1 - mult[k]) < 1e-9) continue; const m = Object.assign({}, mult); m[k] = g1; const r = run(m); if (r.err < cur.err - 1e-6 && (!best || r.err < best.r.err)) best = { g1, r }; }
+      if (best) { mult[k] = best.g1; cur = best.r; moved = true; } }
+    if (!moved) step = Math.sqrt(step); }
+  return { gain: gainOf(mult), strengths: mult, before: first, after: cur, evals };
+}
+if (typeof module !== 'undefined') Object.assign(module.exports, { ftCourse, ftCourseClaim, ftStages, ftTuneStages });
+
+
+var _flC = (typeof require !== 'undefined' && typeof module !== 'undefined') ? require('./core.js') : null;
+function flDeps() { return _flC ? _flC : { FP_WORDS, FP_CONDS, FP_EFFECTS, fpMakeRule, fpRuleText, FP_RULES, FP_GRAIN_WORDS, FP_FLOCK_WORDS, FP_GRAIN_OUTS }; }
+const FL_DEGREES = [0, 0.25, 0.5, 0.75, 1];
+const FL_MAX_RULES = 12;
+const FL_DURATIONS = [0, 0.5, 1, 2, 4, 8, 16, 32, 60];      
+const FL_WORD_MEANS = {
+  hollow: 'the even harmonics are weak, like a clarinet',
+  nasal: 'energy gathers around vowel formants',
+  metallic: 'partials leave the harmonic positions, like a bell',
+  fused: 'all partials move together, one single source with a common vibrato',
+  swarming: 'every partial moves on its own, a crowd, unstable',
+  pulsing: 'the whole sound gets louder and softer together, a tremolo',
+  shimmering: 'each partial flickers on its own, glitter',
+  airy: 'breath and noise around the partials',
+  grainy: 'granular engine only: very short grains, a buzz or a rattle',
+  sparse: 'granular engine only: few grains, with silence between them',
+  scattered: 'granular engine only: grains at irregular times and scattered in pitch, a cloud',
+  drifting: 'collective: every particle travels on its own through pitch and stereo space, each in its own direction, an endless slow wandering',
+  aligned: 'collective: the particles take the direction of their neighbours until the whole cloud glides as one body (order, a flock)',
+  gathered: 'collective: the particles come together into a few tight groups (clusters, bunches, knots)',
+  agitated: 'collective: the particles are pushed around at random (disorder, turbulence); it breaks the order that aligned builds',
+  calm: 'collective: the particles stop moving and go back to their harmonics; the plain steady tone returns'
+};
+
+function flSchema() {
+  const D = flDeps(), words = {};
+  for (const w of D.FP_WORDS) words[w] = { type: 'number', enum: FL_DEGREES };
+  return {
+    type: 'object', additionalProperties: false, required: ['engine', 'duration', 'words', 'rules'],
+    properties: {
+      engine: { type: 'string', enum: ['additive', 'granular'] },
+      duration: { type: 'number', enum: FL_DURATIONS },
+      words: { type: 'object', additionalProperties: false, required: D.FP_WORDS.slice(), properties: words },
+      rules: { type: 'array', minItems: 1, maxItems: FL_MAX_RULES, items: {
+        type: 'object', additionalProperties: false, required: ['for', 'if', 'then'],
+        properties: {
+          for: { type: 'string', enum: D.FP_WORDS.concat(['shape']) },
+          if: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', enum: Object.keys(D.FP_CONDS) } },
+          then: { type: 'string', enum: Object.keys(D.FP_EFFECTS) }
+        } } },
+      stages: { type: 'array', minItems: 1, maxItems: 5, items: {
+        type: 'object', additionalProperties: false, required: ['name', 'share', 'words', 'arrive', 'loud'],
+        properties: { name: { type: 'string' }, share: { type: 'number', enum: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] }, words: { type: 'object', additionalProperties: false, properties: words }, arrive: { type: 'string', enum: ['gradual', 'abrupt'] }, loud: { type: 'string', enum: ['full', 'soft', 'silent'] } } } }
+    }
+  };
+}
+
+const FL_EXAMPLES = [
+  { say: 'very hollow', engine: 'additive', duration: 0,
+    words: { hollow: 1 },
+    rules: [['hollow', ['slot.even'], 'fade away'], ['hollow', ['slot.odd'], 'grow a little']] },
+  { say: 'a hollow tone that slowly turns metallic and unstable', engine: 'additive', duration: 16,
+    words: { hollow: 0.75, metallic: 0.75, swarming: 0.5 },
+    rules: [['hollow', ['slot.even'], 'fade away'], ['metallic', ['time.late', 'register.high'], 'far above'], ['metallic', ['time.late', 'register.middle'], 'slightly above'],
+      ['metallic', ['time.late', 'charge.negative'], 'pulled below'], ['swarming', ['time.late', 'own clock.high'], 'bend up'], ['swarming', ['time.late', 'own clock.low'], 'bend down'], ['shape', ['time.start'], 'fade away'], ['shape', ['time.end'], 'fade away']] },
+  { say: 'airy, and the top glitters', engine: 'additive', duration: 0,
+    words: { airy: 0.75, shimmering: 0.75 },
+    rules: [['airy', ['register.high'], 'noise band'], ['airy', ['register.middle'], 'some noise'], ['shimmering', ['register.high', 'own fast clock.low'], 'fade away']] },
+  { say: 'nasal and pulsing as one voice, then it comes apart into a crowd', engine: 'additive', duration: 8,
+    words: { nasal: 0.75, pulsing: 0.75, fused: 0.5, swarming: 0.75 },
+    rules: [['nasal', ['formant.near'], 'grow'], ['nasal', ['formant.far'], 'fade'], ['pulsing', ['pulse clock.low'], 'fade away'],
+      ['fused', ['time.early', 'shared clock.high'], 'bend up'], ['fused', ['time.early', 'shared clock.low'], 'bend down'],
+      ['swarming', ['time.late', 'own clock.high'], 'bend up'], ['swarming', ['time.late', 'own clock.low'], 'bend down'], ['swarming', ['time.late', 'influence.high'], 'charge away'],
+      ['shape', ['time.start'], 'fade away'], ['shape', ['time.end'], 'fade away']] },
+  { say: 'a sparse cloud of tiny grains, scattered, a little metallic', engine: 'granular', duration: 0,
+    words: { grainy: 0.75, sparse: 0.75, scattered: 0.75, metallic: 0.25 },
+    rules: [['grainy', ['any'], 'short grains'], ['sparse', ['any'], 'fewer grains'], ['scattered', ['any'], 'irregular grains'], ['scattered', ['register.high'], 'scatter pitch'], ['metallic', ['register.high'], 'slightly above']] },
+  { say: 'a flock: the partials glide together as one body', engine: 'additive', duration: 0,
+    words: { aligned: 1 },
+    rules: [['aligned', ['speed.slow'], 'speed up'], ['aligned', ['neighbour.near'], 'align'], ['aligned', ['charge.extreme'], 'turn to centre']] },
+  { say: 'it begins as an ordered flock and slowly falls apart into disorder', engine: 'additive', duration: 32,
+    words: { aligned: 1, agitated: 0.75 },
+    rules: [['aligned', ['speed.slow'], 'speed up'], ['aligned', ['time.early', 'neighbour.near'], 'align'], ['aligned', ['charge.extreme'], 'turn to centre'], ['agitated', ['time.late'], 'random push'], ['shape', ['time.start'], 'fade away'], ['shape', ['time.end'], 'fade away']] },
+  { say: 'a hollow tone; then, suddenly, a restless disordered cloud; at the end it dies away', engine: 'additive', duration: 16,
+    words: { hollow: 0.75, agitated: 1 },
+    stages: [{ name: 'hollow tone', share: 0.4, words: { hollow: 0.75 }, arrive: 'gradual', loud: 'full' }, { name: 'disordered cloud', share: 0.4, words: { agitated: 1 }, arrive: 'abrupt', loud: 'full' }, { name: 'dies away', share: 0.2, words: { agitated: 1 }, arrive: 'gradual', loud: 'silent' }],
+    rules: [['hollow', ['stage.1', 'slot.even'], 'fade away'], ['hollow', ['stage.1', 'slot.odd'], 'grow a little'], ['agitated', ['stage.2'], 'random push'], ['agitated', ['stage.3'], 'random push'], ['shape', ['stage.3'], 'fade away']] },
+  { say: 'a short struck bell', engine: 'additive', duration: 2,
+    words: { metallic: 1 },
+    rules: [['metallic', ['register.high'], 'far above'], ['metallic', ['register.middle'], 'slightly above'], ['metallic', ['charge.negative'], 'pulled below'],
+      ['shape', ['time.middle', 'register.high'], 'fade'], ['shape', ['time.late'], 'fade'], ['shape', ['time.end'], 'fade away']] }
+];
+function flExampleAnswer(ex) {
+  const D = flDeps(), words = {}; for (const w of D.FP_WORDS) words[w] = ex.words[w] || 0;
+  const o = { engine: ex.engine, duration: ex.duration, words, rules: ex.rules.map(r => ({ for: r[0], if: r[1], then: r[2] })) }; if (ex.stages) o.stages = ex.stages;
+  return JSON.stringify(o);
+}
+function flSystemText() {
+  const D = flDeps();
+  let t = 'You write the rule base of a sound synthesizer. The sound is a cloud of particles; each particle is one partial (one sine wave) of a tone. ' +
+    'Fuzzy rules decide what every particle does. You receive a description of a sound and you answer with JSON only: an engine, a duration, the degree of each timbre word, and a short list of rules.\n\n' +
+    'ENGINE: "additive" (each particle is a continuous sine: tones, voices, bells) or "granular" (each particle is a stream of short grains: clouds, textures, rattles, anything described with grains). Use "additive" unless grains, clouds or textures are asked for.\n\n' +
+    'DURATION in seconds: one of ' + FL_DURATIONS.join(', ') + '. Use 0 for an endless sound (a texture, a drone, or when nothing is said about time). Use a number for one sound that begins and ends (a note, a hit, a gesture, anything that "turns into" something).\n\n' +
+    'WORDS (give each a degree: 0 not asked, 0.25 slightly, 0.5 somewhat, 0.75 clearly, 1 very):\n';
+  for (const w of D.FP_WORDS) t += '- ' + w + ': ' + FL_WORD_MEANS[w] + '\n';
+  t += '\nA RULE is: {"for": WORD, "if": [one or two CONDITIONS], "then": EFFECT}. It reads: IF the user wants WORD AND the conditions hold for a particle THEN the effect happens to that particle. ' +
+    'A rule only acts if its word has a degree above 0. Every word with a degree above 0 needs at least one rule. Use between 1 and ' + FL_MAX_RULES + ' rules.\n\nCONDITIONS:\n';
+  for (const k in D.FP_CONDS) t += '- "' + k + '": ' + D.FP_CONDS[k] + '\n';
+  t += '\nEFFECTS:\n';
+  for (const k in D.FP_EFFECTS) t += '- "' + k + '": ' + D.FP_EFFECTS[k].means + '\n';
+  t += '\nThe special word "shape" can be used in "for". It has no degree. Its rules say how a sound with a duration begins, evolves and ends, whatever its timbre: for example {"for":"shape","if":["time.end"],"then":"fade away"} makes the sound die away. Without shape rules a sound with a duration starts and stops abruptly. Shape rules do nothing when the duration is 0.\n';
+  t += '\nSTAGES (optional). When the description says that the sound changes over time ("first ... then ... at the end"), write a plan before the rules: "stages", a list of 1 to 5 stages in order. Each stage has a short "name" taken from the description, its "share" of the duration (the shares are rescaled to add up to 1), the "words" asked in that stage with their degrees, "arrive" ("gradual" or "abrupt": how the sound gets there from the stage before) and "loud" ("full", "soft" or "silent"). Then write the rules of each stage with the condition "stage.1", "stage.2", ... first in "if". The plan is what the sound will be measured against. Order among particles (aligned, gathered) needs about 10 seconds to form: give such a stage that long.\n';
+  t += '\nUse only these exact names. If the description says something happens slowly, later or at the end, put "time.late" in the conditions of those rules; if it says first or at the beginning, use "time.early".';
+  return t;
+}
+function flMessages(sentence) {
+  const m = [{ role: 'system', content: flSystemText() }];
+  for (const ex of FL_EXAMPLES) { m.push({ role: 'user', content: ex.say }); m.push({ role: 'assistant', content: flExampleAnswer(ex) }); }
+  m.push({ role: 'user', content: String(sentence).trim() });
+  return m;
+}
+
+function flParse(text) {
+  const D = flDeps(), notes = [], words = {}; for (const w of D.FP_WORDS) words[w] = 0;
+  let o = null;
+  try { const s = String(text), a = s.indexOf('{'), b = s.lastIndexOf('}'); o = JSON.parse(a >= 0 && b > a ? s.slice(a, b + 1) : s); }
+  catch (e) { return { ok: false, words, rules: [], notes: ['The answer was not JSON: ' + e.message] }; }
+  for (const w of D.FP_WORDS) { const v = Number(o && o.words && o.words[w]); if (Number.isFinite(v)) words[w] = Math.max(0, Math.min(1, v)); }
+  const engine = o && (o.engine === 'additive' || o.engine === 'granular') ? o.engine : null;
+  if (!engine) notes.push('No usable engine in the answer: the present one is kept.');
+  const dur = Number(o && o.duration), duration = FL_DURATIONS.includes(dur) ? dur : null;
+  if (duration === null) notes.push('No usable duration in the answer: the present one is kept.');
+  const rules = [], seen = new Set();
+  for (const c of (Array.isArray(o && o.rules) ? o.rules : [])) {
+    if (rules.length >= FL_MAX_RULES) { notes.push('More than ' + FL_MAX_RULES + ' rules: the rest was dropped.'); break; }
+    const r = D.fpMakeRule(c, 'L' + (rules.length + 1));
+    if (!r) { notes.push('Dropped a rule that is not in the menus: ' + JSON.stringify(c).slice(0, 120)); continue; }
+    const key = r.word + '|' + r.ante.slice().sort().join('&') + '|' + r.effect;
+    if (seen.has(key)) { notes.push('Dropped a repeated rule: ' + D.fpRuleText(r)); continue; }
+    seen.add(key); rules.push(r);
+  }
+  for (const w of D.FP_WORDS) {
+    const has = rules.some(r => r.word === w);
+    if (words[w] > 0 && !has) notes.push('"' + w + '" is asked at ' + words[w] + ' but no rule serves it: it will do nothing.');
+    if (words[w] === 0 && has) { words[w] = 0.5; notes.push('Rules were written for "' + w + '" but its degree was 0: set to 0.5 so that they act.'); }
+  }
+  if (duration > 0 && !rules.some(r => r.word === 'shape')) notes.push('The sound has a duration but no shape rule: it will start and stop abruptly.');
+  if (engine === 'additive' && rules.some(r => ['grain', 'density', 'jitter', 'scatter'].includes(r.out))) notes.push('Some rules act on grains but the engine is additive: they will do nothing until the particles are grain streams.');
+  let plan = null, stages = null, names = null;
+  if (o && Array.isArray(o.stages) && o.stages.length > 1) {
+    const pc = flPlanCheck({ engine: engine || 'additive', duration: duration || 8, stages: o.stages }); plan = pc.plan; for (const n of pc.notes) notes.push(n);
+    const reads = rules.filter(r => r.ante.some(k => k.slice(0, 6) === 'stage.'));
+    if (!reads.length) { const P = flPlanRules(plan); notes.push('The answer has stages but no rule reads them: the rules were compiled from the plan and the hand-written rules.'); return { ok: true, engine: plan.engine, duration: plan.duration, words: P.words, rules: P.rules, notes, plan, stages: P.stages, names: P.names }; }
+    for (const r of reads) { const k = +r.ante.find(a => a.slice(0, 6) === 'stage.').slice(6), st = plan.stages[k - 1]; if (!st) continue; r.stage = k; if (r.word !== 'shape') { if (st.words[r.word] > 0) r.deg = st.words[r.word]; else notes.push('Rule ' + r.id + ' serves "' + r.word + '" in stage ' + k + ', where the plan does not ask for it: it acts at the degree of the word.'); } }
+    for (const st of plan.stages) for (const w in st.words) if (words[w] === 0) words[w] = 1;
+    for (const w of D.FP_WORDS) if (plan.stages.some(st => st.words[w] > 0) && rules.some(r => r.word === w && r.deg !== undefined)) words[w] = 1;
+    stages = plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })); names = plan.stages.map(x => x.name);
+  }
+  return { ok: rules.length > 0, engine, duration: plan ? plan.duration : duration, words, rules, notes, plan, stages, names };
+}
+
+function flReached(words, plain, got, FMW) {
+  const out = {};
+  for (const w in words) if (words[w] > 0) { const tgt = plain[w] + words[w] * (FMW[w].full - plain[w]), d = tgt - plain[w]; out[w] = Math.abs(d) > 1e-12 ? (got[w] - plain[w]) / d : NaN; }
+  return out;
+}
+function flFeedback(reached) {
+  const lines = [];
+  for (const w in reached) {
+    const r = reached[w];
+    lines.push('- ' + w + ': ' + (!Number.isFinite(r) ? 'could not be measured' : r < 0.1 ? 'no effect at all. The rules for it do not work; write different ones.' : r < 0.7 ? 'too weak (' + Math.round(100 * r) + ' % of what was asked). Add a rule for it or use a stronger effect.' : r > 1.4 ? 'too strong (' + Math.round(100 * r) + ' % of what was asked). Use a milder effect or fewer rules.' : 'about right (' + Math.round(100 * r) + ' %). Keep its rules.'));
+  }
+  return 'I rendered your rules and measured the sound. Result for each word that was asked:\n' + lines.join('\n') + '\nWrite the complete answer again, same format, changing only what is needed.';
+}
+
+const FL_SYNONYMS = { hollow: ['hollow', 'clarinet'], nasal: ['nasal', 'vowel'], metallic: ['metallic', 'metal', 'bell', 'inharmonic'], fused: ['fused', 'vibrato', 'together', 'one voice'],
+  swarming: ['swarming', 'swarm', 'crowd', 'chorus', 'unstable', 'erratic'], pulsing: ['pulsing', 'pulse', 'tremolo', 'throbbing'], shimmering: ['shimmering', 'shimmer', 'glitter', 'flicker'], airy: ['airy', 'breathy', 'breath', 'noisy', 'air'],
+  grainy: ['grainy', 'grain', 'granular', 'rattle', 'buzz'], sparse: ['sparse', 'thin', 'few'], scattered: ['scattered', 'scatter', 'irregular', 'cloud'],
+  drifting: ['drifting', 'drift', 'wander', 'gliding'], aligned: ['aligned', 'order', 'flock', 'as one body', 'agree', 'together', 'ordenad'], gathered: ['gathered', 'cluster', 'bunch', 'knot', 'agrupad'], agitated: ['agitated', 'disorder', 'turbulent', 'chaotic', 'chaos', 'restless', 'disturbed', 'falls apart', 'caotic', 'caos', 'agitad', 'desorden'], calm: ['calm', 'still', 'settle', 'quiet', 'tranquil', 'at rest', 'comes to rest', 'quiet'] };
+for (const k of ['chaotic', 'chaos', 'caotic', 'caos']) { FL_SYNONYMS.swarming.push(k); FL_SYNONYMS.shimmering.push(k); }
+const FL_STRONG = ['chaotic', 'chaos', 'caotic', 'caos'];
+function flWordsOnly(sentence) {
+  const D = flDeps(), s = ' ' + String(sentence).toLowerCase().replace(/[^a-z\s]/g, ' ').replace(/\s+/g, ' ') + ' ', words = {};
+  for (const w of D.FP_WORDS) {
+    words[w] = 0;
+    for (const syn of FL_SYNONYMS[w]) {
+      const i = s.indexOf(' ' + syn); if (i < 0) continue;
+      const before = s.slice(Math.max(0, i - 24), i + 1).split(' ').filter(Boolean).slice(-2).join(' ');
+      let d = FL_STRONG.includes(syn) ? 1 : 0.75;
+      if (/\b(not|no|without|never)\b/.test(before)) d = 0;
+      else if (/\b(very|extremely|fully|strongly)\b/.test(before)) d = 1;
+      else if (/\b(somewhat|slightly|bit|little|faintly|mildly)\b/.test(before)) d = 0.4;
+      words[w] = Math.max(words[w], d); break;
+    }
+  }
+  return words;
+}
+
+function flRandomRules(words, n, rnd) {
+  const D = flDeps(), asked = D.FP_WORDS.filter(w => words[w] > 0), conds = Object.keys(D.FP_CONDS), effs = Object.keys(D.FP_EFFECTS), rules = [];
+  const pick = a => a[Math.floor(rnd() * a.length)];
+  for (let i = 0; i < n && asked.length; i++) {
+    const c = { for: asked[i % asked.length], if: rnd() < 0.5 ? [pick(conds)] : [pick(conds), pick(conds)], then: pick(effs) };
+    const r = D.fpMakeRule(c, 'R' + (rules.length + 1)); if (r) rules.push(r);
+  }
+  return rules;
+}
+
+
+const FL_MAX_STAGES = 5;
+const FL_SPLIT = /\s*(?:;|\.|,? and then |,? then |,? after that |,? afterwards |,? later |,? finally |,? and finally |,? until |,? and ends | that (?:slowly |gradually |suddenly )?(?:becomes|turns into|turns|scatters|thins out|falls apart) |,? (?:slowly |gradually |suddenly )?(?:becomes|becoming|turning into|turns into) |,? (?:and |y )?(?:slowly |gradually |suddenly |then )?(?:falls apart|comes apart|dissolves|breaks up) |,? (?:and |y )?despues |,? (?:y )?luego |,? (?:y )?al final |,? (?:y )?finalmente |,? hasta )\s*/;
+const FL_SILENT = /(disappear|vanish|dies? away|dies? out|fades? out|fades? away|fades? to nothing|silence|silent|desapare|se apaga|silencio|se desvanec)/;
+const FL_ABRUPT = /(suddenly|abruptly|at once|all at once|de golpe|de repente|subitamente|bruscamente)/;
+function flPlanRead(sentence) {
+  const D = flDeps(), raw = String(sentence).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), s = ' ' + raw.replace(/\s+/g, ' ').trim() + ' ';
+  const parts = [], re = new RegExp(FL_SPLIT.source, 'g'); let last = 0, m, carry = '';
+  while ((m = re.exec(s))) { if (m.index === re.lastIndex) { re.lastIndex++; continue; } parts.push({ text: carry + s.slice(last, m.index), abrupt: false }); carry = /(scatters|thins out|falls apart|comes apart|dissolves|breaks up|suddenly|gradually|slowly)/.test(m[0]) ? m[0] + ' ' : ''; last = re.lastIndex; }
+  parts.push({ text: carry + s.slice(last) });
+  const stages = [];
+  for (const p of parts) {
+    const t = p.text.trim(); if (!t) continue;
+    const w = flWordsOnly(t.replace(/thins out/, 'sparse').replace(/scatters/, 'disorder')), words = {}; for (const k in w) if (w[k] > 0) words[k] = w[k];
+    const silent = FL_SILENT.test(t), prev = stages[stages.length - 1];
+    if (!Object.keys(words).length && !silent) continue;           
+    const name = t.replace(/\b(a|an|the|it|that|of|and|is|as|into|at|first|then|un|una|el|la|que|se|y|quiero|sonido|sound|tone|i|want|starts?|begins?|comience|comienza|empieza|simply|simplemente|slowly|gradually|little|by|when|near|end|down|out|on|its?)\b/g, ' ').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ') || 'stage ' + (stages.length + 1);
+    stages.push({ name, share: silent ? 0.2 : 1, words: silent && !Object.keys(words).length && prev ? Object.assign({}, prev.words) : words, arrive: FL_ABRUPT.test(t) ? 'abrupt' : 'gradual', loud: silent ? 'silent' : 'full' });
+  }
+  if (stages.length < 2) return null;                               
+  const st = stages.slice(0, FL_MAX_STAGES), body = st.filter(x => x.loud !== 'silent').length || 1, quiet = st.filter(x => x.loud === 'silent').length;
+  for (const x of st) x.share = x.loud === 'silent' ? 0.2 : +((1 - 0.2 * quiet) / body).toFixed(3);
+  const all = {}; for (const x of st) for (const k in x.words) all[k] = 1;
+  const collective = D.FP_FLOCK_WORDS.some(k => all[k]), granular = D.FP_GRAIN_WORDS.some(k => all[k]) || / grain/.test(s);
+  const duration = / (short|brief|corto|breve) /.test(s) ? 4 : / (long|largo) /.test(s) ? 60 : collective ? 32 : 8;
+  return flPlanCheck({ engine: granular ? 'granular' : 'additive', duration, stages: st }).plan;
+}
+function flPlanCheck(p) {
+  const D = flDeps(), notes = []; if (!p || !Array.isArray(p.stages) || !p.stages.length) return { ok: false, plan: null, notes: ['No stages.'] };
+  if (p.stages.length > FL_MAX_STAGES) notes.push('More than ' + FL_MAX_STAGES + ' stages: the rest was dropped.');
+  const stages = p.stages.slice(0, FL_MAX_STAGES).map((x, k) => { const words = {}; for (const w of D.FP_WORDS) { const v = Number(x && x.words && x.words[w]); if (v > 0) words[w] = Math.min(1, v); }
+    return { name: String((x && x.name) || 'stage ' + (k + 1)).replace(/[^\w \-']/g, ' ').trim().slice(0, 32) || 'stage ' + (k + 1), share: Math.max(0.01, Number(x && x.share) || 1), words, arrive: x && x.arrive === 'abrupt' ? 'abrupt' : 'gradual', loud: x && (x.loud === 'silent' || x.loud === 'soft') ? x.loud : 'full' }; });
+  let tot = 0; for (const x of stages) tot += x.share; for (const x of stages) x.share = +(x.share / tot).toFixed(4);
+  const dur = Number(p.duration), duration = FL_DURATIONS.includes(dur) && dur > 0 ? dur : 8; if (duration !== dur) notes.push('A plan needs a duration: set to ' + duration + ' s.');
+  const plan = { engine: p.engine === 'granular' ? 'granular' : 'additive', duration, stages };
+  for (const n of flPlanWarnings(plan)) notes.push(n);
+  return { ok: true, plan, notes };
+}
+const FL_ORDER_SECONDS = 10;
+function flPlanWarnings(plan) {
+  const out = [];
+  plan.stages.forEach((x, k) => { const sec = x.share * plan.duration;
+    if (x.loud !== 'silent' && (x.words.aligned >= 0.5 || x.words.gathered >= 0.5) && sec < FL_ORDER_SECONDS) out.push('Stage ' + (k + 1) + ' (' + x.name + ') asks for order among the particles and lasts ' + sec.toFixed(1) + ' s. Order takes up to ' + FL_ORDER_SECONDS + ' s to form: make the sound longer or give this stage a larger share.');
+    if (x.loud === 'silent' && !Object.keys(x.words).length && k === 0) out.push('Stage 1 is silent.'); });
+  return out;
+}
+function flPlanText(plan) {
+  return plan.stages.map((x, k) => (k + 1) + '. ' + x.name + ': ' + Math.round(100 * x.share) + ' % (' + (x.share * plan.duration).toFixed(1) + ' s), ' + (Object.keys(x.words).map(w => w + ' ' + x.words[w]).join(', ') || 'no word') + (x.loud !== 'full' ? ', ' + x.loud : '') + (k ? ', reached ' + (x.arrive === 'abrupt' ? 'abruptly' : 'gradually') : '')).join('\n');
+}
+function flPlanRules(plan, base) {
+  const D = flDeps(), rules = [], words = {}; for (const w of D.FP_WORDS) words[w] = 0;
+  plan.stages.forEach((x, k) => {
+    for (const w in x.words) { if (!(x.words[w] > 0)) continue; words[w] = 1;
+      for (const r of (base || D.FP_RULES)) if (r.word === w) { if (plan.engine !== 'granular' && D.FP_GRAIN_OUTS.includes(r.out)) continue;
+        rules.push({ id: r.id + '@' + (k + 1), word: w, ante: ['stage.' + (k + 1)].concat(r.ante.filter(a => a !== 'any')), out: r.out, val: r.val, then: r.then, deg: x.words[w], stage: k + 1, from: r.id }); } }
+    if (x.loud === 'silent') rules.push({ id: 'V@' + (k + 1), word: 'shape', ante: ['stage.' + (k + 1)], out: 'level', val: -60, then: 'it falls silent', stage: k + 1 });
+    else if (x.loud === 'soft') rules.push({ id: 'V@' + (k + 1), word: 'shape', ante: ['stage.' + (k + 1)], out: 'level', val: -14, then: 'it gets softer', stage: k + 1 });
+  });
+  return { rules, words, stages: plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })), names: plan.stages.map(x => x.name) };
+}
+if (typeof module !== 'undefined') Object.assign(module.exports = {}, { FL_MAX_STAGES, flPlanRead, flPlanCheck, flPlanWarnings, flPlanText, flPlanRules });
+if (typeof module !== 'undefined') Object.assign(module.exports, { flSchema, flMessages, flSystemText, flParse, flReached, flFeedback, flWordsOnly, flRandomRules, FL_EXAMPLES, flExampleAnswer, FL_DEGREES, FL_MAX_RULES, FL_DURATIONS, FL_WORD_MEANS });
+
+</script>
+<script>
+const $ = id => document.getElementById(id);
+// One plain statement per word: what its rules do to the particles
+const PLAIN = {
+  hollow: 'the even harmonics are attenuated and the odd ones are kept', nasal: 'partials near a vowel formant are raised and the others are attenuated',
+  metallic: 'the middle and high partials move above their harmonic frequencies', fused: 'all partials follow the same vibrato', swarming: 'each partial moves up and down in frequency on its own',
+  pulsing: 'all partials get louder and softer together', shimmering: 'each partial gets louder and softer on its own', airy: 'the middle and high partials spread into noise',
+  grainy: 'the grains become very short', sparse: 'fewer grains are produced', scattered: 'the grains start at irregular times and spread in frequency',
+  drifting: 'each particle travels on its own through frequency and stereo position', aligned: 'each particle takes the direction of its neighbours', gathered: 'the particles move toward one another and form groups',
+  agitated: 'each particle is pushed at random', calm: 'the particles slow down and return to their harmonic frequencies'
+};
+const EXAMPLES = ['I want a sound that starts chaotic, then calms down and then simply disappears', 'a hollow tone that slowly becomes metallic', 'it starts as an ordered flock and gradually falls apart into disorder', 'it begins pulsing and ends airy', 'a cloud of tiny grains, sparse and scattered'];
+const S = { plan: null, rules: [], words: {}, off: {}, out: null, read: '', stage: 0, pos: 0 };      // the present description, its rules, and the rendered sound
+
+// ---------- the engine, in a worker so that the page stays responsive
+let worker = null, job = 0; const waiting = {};
+try {
+  worker = new Worker(URL.createObjectURL(new Blob([$('dsp').textContent + '\nonmessage = e => { const m = e.data; postMessage({ id: m.id, r: m.kind === "check" ? ftStages(m.cfg, m.plan) : fpRenderOffline(m.cfg, m.seconds, { settle: 0 }) }); };'], { type: 'application/javascript' })));
+  worker.onmessage = e => { waiting[e.data.id](e.data.r); delete waiting[e.data.id]; };
+} catch (err) { worker = null; }
+function run(m) { return new Promise(ok => { m.id = ++job; if (worker) { waiting[m.id] = ok; worker.postMessage(m); } else setTimeout(() => ok(m.kind === 'check' ? ftStages(m.cfg, m.plan) : fpRenderOffline(m.cfg, m.seconds, { settle: 0 })), 20); }); }
+const config = () => ({ seed: 1, pitch: +$('pitch').value, particles: 24, level: 0.5, rules: S.rules, words: S.words, ruleOn: Object.fromEntries(Object.keys(S.off).map(k => [k, false])) });
+
+// ---------- description -> stages -> rules
+function say(t, warn) { $('undo').hidden = true; $('msg').textContent = t; $('msg').classList.toggle('warn', !!warn); }
+function read(text) {
+  let plan = flPlanRead(text);
+  if (!plan) {
+    const w = flWordsOnly(text), words = {}; for (const k in w) if (w[k] > 0) words[k] = w[k];
+    const names = Object.keys(words); if (!names.length) return null;
+    plan = { engine: names.some(k => FP_GRAIN_WORDS.includes(k)) || /\bgrain/i.test(text) ? 'granular' : 'additive', duration: names.some(k => FP_FLOCK_WORDS.includes(k)) ? 16 : 8, stages: [{ name: names.join(', '), share: 1, words, arrive: 'gradual', loud: 'full' }] };
+  }
+  return plan;
+}
+function compile() {
+  const P = flPlanRules(S.plan); S.rules = P.rules; S.words = P.words;
+  if (S.plan.stages.length === 1) S.rules = S.rules.concat(FP_RULES.filter(r => r.word === 'shape'));      // a single state still needs a beginning and an end
+}
+let version = 0;
+async function render() {                 // renders the present stages; the newest request wins
+  const v = ++version; compile(); drawAdjust(); $('checkOut').textContent = '';
+  const c = config(), T = S.plan.duration; Object.assign(c, { engine: S.plan.engine, mode: 'finite', timeSpan: T, stages: S.plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })) });
+  const o = await run({ kind: 'render', cfg: c, seconds: T }); if (v !== version) return false;
+  let peak = 0; for (let i = 0; i < o.L.length; i++) peak = Math.max(peak, Math.abs(o.L[i]), Math.abs(o.R[i]));
+  $('legend').textContent = S.plan.engine === 'granular' ? 'Each dash is one grain, at its frequency; darker dashes are louder.' : 'Each line is the frequency of one particle; darker lines are louder.';
+  o.T = T; o.peak = peak || 1; S.out = o; paint(); show(); return true;
+}
+function describe() {
+  const st = S.plan.stages, many = st.length > 1;
+  say((many ? 'Read as ' + st.length + ' stages. ' : 'Read as one stage. ') + 'Only the words that the system recognizes are used.' + flPlanWarnings(S.plan).map(w => ' ' + w).join(''));
+}
+async function load(text) {
+  const plan = read(text);
+  if (!plan) { say('No recognized word was found. The system recognizes: ' + FP_WORDS.join(', ') + ', and some synonyms.', true); return false; }
+  S.plan = plan; S.read = text; S.off = {}; S.stage = 0; S.pos = 0; say('Computing the sound...'); const ok = await render(); if (ok) describe(); return ok;
+}
+
+// ---------- playback
+let ctx = null, gain = null, src = null, t0 = 0;
+const gainOf = () => Math.min(+$('loud').value * 2, 0.95 / (S.out ? S.out.peak : 1));
+function stop() { if (src) { src.onended = null; try { gain.gain.setTargetAtTime(0, ctx.currentTime, 0.008); src.stop(ctx.currentTime + 0.05); } catch (e) {} src = null; } $('play').textContent = 'Play'; }
+function startAt(pos) {
+  stop(); const o = S.out, b = ctx.createBuffer(2, o.L.length, o.sr); b.copyToChannel(o.L, 0); b.copyToChannel(o.R, 1);
+  gain = ctx.createGain(); gain.gain.setValueAtTime(0, ctx.currentTime); gain.gain.linearRampToValueAtTime(gainOf(), ctx.currentTime + 0.02); gain.connect(ctx.destination);
+  const end = ctx.currentTime + o.T - pos; if (o.T - pos > 0.1) { gain.gain.setValueAtTime(gainOf(), end - 0.04); gain.gain.linearRampToValueAtTime(0, end); }
+  src = ctx.createBufferSource(); src.buffer = b; src.connect(gain); src.start(0, pos); t0 = ctx.currentTime - pos; const me = src;
+  src.onended = () => { if (src === me) { src = null; S.pos = 0; $('play').textContent = 'Play'; show(); } };
+  $('play').textContent = 'Stop'; requestAnimationFrame(tick);
+}
+function tick() { if (!src) return; S.pos = Math.min(S.out.T, Math.max(0, ctx.currentTime - t0)); show(); requestAnimationFrame(tick); }
+function audio() { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); return ctx.resume(); }
+async function play() {
+  if (src) { stop(); return; }
+  const text = $('text').value.trim(); let ready = audio();         // must start inside the click
+  if (text !== S.read) { if (!await load(text)) return; } else if (!S.out) return;
+  try { await ready; } catch (e) { say('The browser did not allow the sound to start.', true); return; }
+  if (S.pos >= S.out.T - 0.05) S.pos = 0; startAt(S.pos);
+}
+$('play').addEventListener('click', play);
+$('undo').addEventListener('click', () => { stop(); $('pitch').value = 110; $('pitchO').textContent = '110 Hz'; load(S.read); });
+$('text').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); stop(); play(); } });
+for (const t of EXAMPLES) $('examples').add(new Option(t, t));
+$('examples').addEventListener('change', e => { const t = e.target.value; if (!t) return; stop(); S.pos = 0; $('text').value = t; e.target.value = ''; play(); });
+$('loud').addEventListener('input', () => { $('loudO').textContent = Math.round(100 * $('loud').value) + ' %'; if (src) { gain.gain.cancelScheduledValues(ctx.currentTime); gain.gain.setTargetAtTime(gainOf(), ctx.currentTime, 0.02); } });
+
+// ---------- the graph: frequency against time, stages as bands
+const cv = $('graph'), layer = document.createElement('canvas'), PAD = { l: 62, r: 8, t: 46, b: 44 }, F0 = 50; let F1 = 5000;
+let W = 0, H = 0, dpr = 1;
+const X = t => PAD.l + (W - PAD.l - PAD.r) * t / S.out.T, Y = f => PAD.t + (H - PAD.t - PAD.b) * (1 - Math.log(f / F0) / Math.log(F1 / F0));
+function fit(g, s, w) { if (g.measureText(s).width <= w) return s; while (s.length > 1 && g.measureText(s + '...').width > w) s = s.slice(0, -1); return s.length > 1 ? s + '...' : ''; }
+function paint() {
+  if (!S.out) return; dpr = Math.min(2, window.devicePixelRatio || 1); W = cv.clientWidth; H = cv.clientHeight; for (const c of [cv, layer]) { c.width = W * dpr; c.height = H * dpr; }
+  const g = layer.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); const o = S.out, tr = o.trace, bottom = H - PAD.b; F1 = 1500; for (const f of tr.f) for (const v of f) if (v * 1.25 > F1) F1 = v * 1.25;
+  let at = 0; S.plan.stages.forEach((x, k) => { const a = X(at * o.T); at += x.share; const b = X(at * o.T); g.fillStyle = k % 2 ? '#f7f9f8' : '#eaf0ee'; g.fillRect(a, 0, b - a, bottom);
+    g.textAlign = 'left'; g.fillStyle = '#1c2422'; g.font = '600 14px Helvetica, Arial, sans-serif'; g.fillText(fit(g, S.plan.stages.length > 1 ? (k + 1) + '. ' + x.name : x.name, b - a - 12), a + 6, 18);
+    const w = x.loud === 'silent' ? 'silence' : FP_WORDS.filter(q => x.words[q] > 0).join(', '); if (S.plan.stages.length === 1 && w === x.name) return; g.fillStyle = '#5f6a66'; g.font = '13px Helvetica, Arial, sans-serif'; g.fillText(fit(g, w || 'plain', b - a - 12), a + 6, 36); });
+  g.font = '13px Helvetica, Arial, sans-serif'; g.fillStyle = '#5f6a66'; g.strokeStyle = '#d3d8d4'; g.lineWidth = 1; g.textAlign = 'right';
+  for (const f of [100, 200, 500, 1000, 2000, 5000, 10000]) { if (f > F1) break; g.beginPath(); g.moveTo(PAD.l, Y(f)); g.lineTo(W - PAD.r, Y(f)); g.stroke(); g.fillText(f.toLocaleString('en'), PAD.l - 6, Y(f) + 4); }
+  g.textAlign = 'center'; const step = o.T <= 4 ? 1 : o.T <= 8 ? 2 : o.T <= 16 ? 4 : o.T <= 32 ? 8 : 10; for (let t = 0; t <= o.T + 0.01; t += step) g.fillText(t, Math.min(W - 12, X(t)), bottom + 17);
+  g.fillText('Time (s)', (PAD.l + W) / 2, H - 6); g.save(); g.translate(13, (PAD.t + bottom) / 2); g.rotate(-Math.PI / 2); g.fillText('Frequency (Hz)', 0, 0); g.restore();
+  // lines: one point per pixel; darkness is the level relative to the loudest particle, over 50 dB
+  let top = 1e-9; for (const a of tr.a) for (const v of a) if (v > top) top = v;
+  const n = tr.t.length, hop = Math.max(1, Math.floor(n / ((W - PAD.l) * 1.2))), N = tr.f[0].length; g.lineCap = 'round';
+  g.save(); g.beginPath(); g.rect(PAD.l, PAD.t, W - PAD.l - PAD.r, bottom - PAD.t); g.clip();
+  const lg = tr.grain && tr.grain.log;
+  if (S.plan.engine === 'granular' && lg) for (let q = 0; q < lg.length; q += 4) {        // every grain is a dash: its start, its length, its frequency
+    const t = lg[q], i = lg[q + 1], j = Math.min(n - 1, Math.round(t * tr.rate)), db = 20 * Math.log10(tr.a[j][i] / top + 1e-9); if (db < -50) continue; const f = tr.f[j][i] * Math.pow(2, lg[q + 2] / 1200);
+    g.strokeStyle = 'rgba(13,85,88,' + (0.15 + 0.85 * (1 + db / 50) ** 1.5).toFixed(3) + ')'; g.lineWidth = 1.6; g.lineCap = 'butt'; g.beginPath(); g.moveTo(X(t), Y(f)); g.lineTo(Math.max(X(t) + 1.5, X(t + lg[q + 3] / o.sr)), Y(f)); g.stroke(); }
+  else for (let i = 0; i < N; i++) for (let j = hop; j < n; j += hop) { let lv = 0; for (let q = j - hop; q <= j; q++) lv = Math.max(lv, tr.a[q][i]); const db = 20 * Math.log10(lv / top + 1e-9); if (db < -50) continue;
+    const f = tr.f[j][i], e = tr.f[j - hop][i]; if (Math.abs(Math.log2(f / e)) > 1.5) continue;            // the axis closes on itself: no line across the graph
+    const band = tr.band[j][i]; g.strokeStyle = 'rgba(13,85,88,' + (0.12 + 0.88 * (1 + db / 50) ** 1.5).toFixed(3) + ')'; g.lineWidth = 1.4;
+    g.beginPath(); g.moveTo(X(tr.t[j - hop]), Y(e)); g.lineTo(X(tr.t[j]), Y(f)); g.stroke();
+    if (band > 1) { const y1 = Y(f + band), y2 = Y(Math.max(F0, f - band)); g.fillStyle = 'rgba(13,85,88,' + (0.05 + 0.12 * (1 + db / 50)).toFixed(3) + ')'; g.fillRect(X(tr.t[j - hop]), y1, X(tr.t[j]) - X(tr.t[j - hop]), y2 - y1); } }
+  g.restore();
+}
+function seek(t) { S.pos = Math.max(0, Math.min(S.out.T - 0.01, t)); if (src) startAt(S.pos); else show(); }
+cv.addEventListener('click', e => { if (S.out) { const r = cv.getBoundingClientRect(); seek((e.clientX - r.left - PAD.l) / (W - PAD.l - PAD.r) * S.out.T); } });
+cv.addEventListener('keydown', e => { const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (d && S.out) { e.preventDefault(); seek(S.pos + d * S.out.T / 32); } });
+new ResizeObserver(() => { if (S.out && cv.clientWidth !== W) { paint(); show(); } }).observe(cv);
+
+// ---------- the explanation: the rules acting at the cursor
+function acting() {
+  const tr = S.out.trace, i = Math.round(S.pos * tr.rate), r0 = Math.max(0, i - 15), r1 = Math.min(tr.t.length - 1, i + 15), g = {};
+  S.rules.forEach((r, k) => { if (S.off[r.id]) return; let s = 0; for (let j = r0; j <= r1; j++) s += tr.fire[j][k]; s /= Math.max(1, r1 - r0 + 1); const key = (r.stage || 0) + r.word + (r.word === 'shape' ? r.id : ''); (g[key] = g[key] || { stage: r.stage, word: r.word, rules: [], s: 0 }).rules.push(r); g[key].s = Math.max(g[key].s, s); });
+  return Object.values(g).filter(x => x.s > 0.05).sort((a, b) => b.s - a.s).slice(0, 3).sort((a, b) => (a.stage || 9) - (b.stage || 9));
+}
+let shown = '', shownAt = 0;
+function show() {
+  const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(layer, 0, 0); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.strokeStyle = '#c0392b'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(S.pos), 0); g.lineTo(X(S.pos), H - PAD.b); g.stroke();
+  const now = performance.now(); if (src && now - shownAt < 200) return; shownAt = now; $('whyTitle').textContent = 'Active rules at ' + S.pos.toFixed(1) + ' s'; cv.setAttribute('aria-valuemax', S.out.T); cv.setAttribute('aria-valuenow', S.pos.toFixed(1));
+  const top = acting(), names = S.plan.stages.map(x => x.name), many = names.length > 1, key = version + top.map(x => x.stage + x.word + x.rules.length + x.rules[0].id).join(); if (key === shown) return; shown = key; const open = new Set([...document.querySelectorAll('#why details[open]')].map(d => d.dataset.w)); $('why').textContent = '';
+  for (const x of top) { const d = document.createElement('details'), s = document.createElement('summary'), b = document.createElement('b'), u = document.createElement('ul'); d.dataset.w = x.word; d.open = open.has(x.word);
+    if (x.word === 'shape') { const id = x.rules[0].id; b.textContent = x.stage ? (many ? 'Stage ' + x.stage + ', ' + names[x.stage - 1] : 'level') : id === 'E1' ? 'Beginning' : 'End'; s.append(b, ': ' + (x.stage ? (/silent/.test(x.rules[0].then) ? 'the sound falls silent.' : 'the sound gets softer.') : id === 'E1' ? 'the sound starts from silence.' : id === 'E2' ? 'the sound fades out.' : 'the high partials fade first.')); }
+    else { b.textContent = many ? 'Stage ' + x.stage + ', ' + x.word : x.word; s.append(b, ': ' + PLAIN[x.word] + '.'); }
+    for (const r of x.rules) { const li = document.createElement('li'); li.textContent = fpRuleText(r, names); u.appendChild(li); } d.append(s, u); $('why').appendChild(d); }
+  if (!top.length) { const p = document.createElement('p'); p.textContent = 'No rule is acting at this moment; the particles stay on their harmonic frequencies.'; $('why').appendChild(p); }
+}
+
+// ---------- comparison with the stages
+$('check').addEventListener('click', async () => {
+  if (!S.plan) return; const v = version, box = $('checkOut'); box.textContent = 'Measuring the sound...'; const r = await run({ kind: 'check', cfg: config(), plan: S.plan }); if (v !== version) return; box.textContent = '';
+  const p = document.createElement('p'); p.className = 'note'; p.textContent = (Number.isFinite(r.err) ? 'Mean error: ' + Math.round(100 * r.err) + ' % of the range of each word.' : '') + (r.order.n ? ' Changes between stages in the described direction: ' + r.order.ok + ' of ' + r.order.n + '.' : '') + r.level.list.map(q => ' Stage ' + q.stage + ' is ' + q.under.toFixed(0) + ' dB below the loudest stage.').join('') + ' Each word is measured in its own units.'; box.appendChild(p);
+  const t = document.createElement('table'), h = t.insertRow(); for (const c of ['Stage', 'Word', 'Target', 'Measured']) { const e = document.createElement('th'); e.textContent = c; h.appendChild(e); }
+  r.stages.forEach((s, k) => { if (s.loud !== 'silent') for (const w in s.words) { const q = t.insertRow(), m = s.words[w]; for (const c of [(k + 1) + '. ' + s.name, w + (m.asked > 0 ? '' : ' (not requested)'), m.target.toFixed(2), Number.isFinite(m.got) ? m.got.toFixed(2) : 'not measurable']) q.insertCell().textContent = c; } }); if (t.rows.length > 1) box.appendChild(t);
+});
+
+// ---------- adjust
+async function changed() { const was = !!src, pos = S.pos; stop(); say('Computing the sound...'); if (await render()) { S.pos = Math.min(pos, S.out.T - 0.05); say('Adjusted by hand.'); $('undo').hidden = false; if (was) startAt(S.pos); else show(); } }
+for (const w of FP_WORDS) { const d = document.createElement('div'); d.className = 'ctl'; d.title = PLAIN[w]; d.innerHTML = '<label for="w_' + w + '">' + w + '</label><input id="w_' + w + '" type="range" min="0" max="1" step="0.05"><output id="o_' + w + '"></output>'; $('words').appendChild(d);
+  $('w_' + w).addEventListener('input', e => { $('o_' + w).textContent = (+e.target.value).toFixed(2); });
+  $('w_' + w).addEventListener('change', e => { const v = +e.target.value, x = S.plan.stages[S.stage].words; if (v > 0) x[w] = v; else delete x[w]; if (v > 0 && FP_GRAIN_WORDS.includes(w)) S.plan.engine = 'granular'; changed(); }); }
+for (const s of [4, 8, 16, 32, 60]) $('dur').add(new Option(s + ' s', s));
+$('dur').addEventListener('change', e => { S.plan.duration = +e.target.value; S.pos = 0; changed(); });
+$('eng').addEventListener('change', e => { S.plan.engine = e.target.value; changed(); });
+$('pitch').addEventListener('input', () => { $('pitchO').textContent = $('pitch').value + ' Hz'; }); $('pitch').addEventListener('change', changed);
+function drawAdjust() {
+  const P = S.plan, names = P.stages.map(x => x.name); S.stage = Math.min(S.stage, names.length - 1); $('tabs').textContent = ''; $('tabs').hidden = names.length < 2;
+  names.forEach((n, k) => { const b = document.createElement('button'); b.textContent = (k + 1) + '. ' + n; b.setAttribute('aria-pressed', k === S.stage); b.addEventListener('click', () => { S.stage = k; drawAdjust(); }); $('tabs').appendChild(b); });
+  for (const w of FP_WORDS) { const v = P.stages[S.stage].words[w] || 0; $('w_' + w).value = v; $('o_' + w).textContent = v.toFixed(2); }
+  $('dur').value = P.duration; $('eng').value = P.engine; $('rules').textContent = '';
+  for (const r of S.rules) { const li = document.createElement('li'), l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = !S.off[r.id]; c.addEventListener('change', () => { if (c.checked) delete S.off[r.id]; else S.off[r.id] = true; changed(); }); l.append(c, fpRuleText(r, names)); li.appendChild(l); $('rules').appendChild(li); }
+}
+$('pitchO').textContent = '110 Hz'; $('loudO').textContent = '60 %';
+$('text').value = EXAMPLES[0]; load(EXAMPLES[0]);
+</script>
+</body>
+</html>

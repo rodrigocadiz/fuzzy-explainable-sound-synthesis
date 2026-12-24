@@ -1,0 +1,169 @@
+[System]
+Name='fuzzyparticle'
+Type='mamdani'
+Version=2.0
+NumInputs=8
+NumOutputs=6
+NumRules=21
+AndMethod='min'
+OrMethod='max'
+ImpMethod='min'
+AggMethod='max'
+DefuzzMethod='centroid'
+
+[Input1]
+Name='Frequency'
+Range=[0 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.25 0 0.25]
+MF2='LOW':'trimf',[0 0.25 0.5]
+MF3='MEDIUM':'trimf',[0.25 0.5 0.75]
+MF4='HIGH':'trimf',[0.5 0.75 1]
+MF5='VERYHIGH':'trimf',[0.75 1 1.25]
+
+[Input2]
+Name='Intensity'
+Range=[0 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.25 0 0.25]
+MF2='LOW':'trimf',[0 0.25 0.5]
+MF3='MEDIUM':'trimf',[0.25 0.5 0.75]
+MF4='HIGH':'trimf',[0.5 0.75 1]
+MF5='VERYHIGH':'trimf',[0.75 1 1.25]
+
+[Input3]
+Name='Charge'
+Range=[-1 1]
+NumMFs=3
+MF1='LOW':'trimf',[-2 -1 0]
+MF2='MEDIUM':'trimf',[-1 0 1]
+MF3='HIGH':'trimf',[0 1 2]
+
+[Input4]
+Name='X'
+Range=[-1 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.5 0 0.5]
+MF2='LOW':'trimf',[0 0.5 1]
+MF3='MEDIUM':'trimf',[0.5 1 1.5]
+MF4='HIGH':'trimf',[1 1.5 2]
+MF5='VERYHIGH':'trimf',[1.5 2 2.5]
+
+[Input5]
+Name='Y'
+Range=[-1 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.5 0 0.5]
+MF2='LOW':'trimf',[0 0.5 1]
+MF3='MEDIUM':'trimf',[0.5 1 1.5]
+MF4='HIGH':'trimf',[1 1.5 2]
+MF5='VERYHIGH':'trimf',[1.5 2 2.5]
+
+[Input6]
+Name='Z'
+Range=[-1 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.5 0 0.5]
+MF2='LOW':'trimf',[0 0.5 1]
+MF3='MEDIUM':'trimf',[0.5 1 1.5]
+MF4='HIGH':'trimf',[1 1.5 2]
+MF5='VERYHIGH':'trimf',[1.5 2 2.5]
+
+[Input7]
+Name='EI'
+Range=[0 1]
+NumMFs=3
+MF1='LOW':'trimf',[-0.5 0 0.5]
+MF2='MEDIUM':'trimf',[0 0.5 1]
+MF3='HIGH':'trimf',[0.5 1 1.5]
+
+[Input8]
+Name='Time'
+Range=[0 1]
+NumMFs=5
+MF1='VERYSHORT':'trimf',[-0.25 0 0.25]
+MF2='SHORT':'trimf',[0 0.25 0.5]
+MF3='MEDIUM':'trimf',[0.25 0.5 0.75]
+MF4='LONG':'trimf',[0.5 0.75 1]
+MF5='VERYLONG':'trimf',[0.75 1 1.25]
+
+[Output1]
+Name='Frequency'
+Range=[0 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.25 0 0.25]
+MF2='LOW':'trimf',[0 0.25 0.5]
+MF3='MEDIUM':'trimf',[0.25 0.5 0.75]
+MF4='HIGH':'trimf',[0.5 0.75 1]
+MF5='VERYHIGH':'trimf',[0.75 1 1.25]
+
+[Output2]
+Name='Intensity'
+Range=[0 1]
+NumMFs=5
+MF1='VERYLOW':'trimf',[-0.25 0 0.25]
+MF2='LOW':'trimf',[0 0.25 0.5]
+MF3='MEDIUM':'trimf',[0.25 0.5 0.75]
+MF4='HIGH':'trimf',[0.5 0.75 1]
+MF5='VERYHIGH':'trimf',[0.75 1 1.25]
+
+[Output3]
+Name='Charge'
+Range=[-1 1]
+NumMFs=3
+MF1='LOW':'trimf',[-2 -1 0]
+MF2='MEDIUM':'trimf',[-1 0 1]
+MF3='HIGH':'trimf',[0 1 2]
+
+[Output4]
+Name='X'
+Range=[-1 1]
+NumMFs=5
+MF1='FAR-':'trimf',[-1.5 -1 -0.5]
+MF2='CLOSE-':'trimf',[-1 -0.5 0]
+MF3='VERYCLOSE':'trimf',[-0.5 0 0.5]
+MF4='CLOSE+':'trimf',[0 0.5 1]
+MF5='FAR+':'trimf',[0.5 1 1.5]
+
+[Output5]
+Name='Y'
+Range=[-1 1]
+NumMFs=5
+MF1='FAR-':'trimf',[-1.5 -1 -0.5]
+MF2='CLOSE-':'trimf',[-1 -0.5 0]
+MF3='VERYCLOSE':'trimf',[-0.5 0 0.5]
+MF4='CLOSE+':'trimf',[0 0.5 1]
+MF5='FAR+':'trimf',[0.5 1 1.5]
+
+[Output6]
+Name='Z'
+Range=[-1 1]
+NumMFs=5
+MF1='FAR-':'trimf',[-1.5 -1 -0.5]
+MF2='CLOSE-':'trimf',[-1 -0.5 0]
+MF3='VERYCLOSE':'trimf',[-0.5 0 0.5]
+MF4='CLOSE+':'trimf',[0 0.5 1]
+MF5='FAR+':'trimf',[0.5 1 1.5]
+
+[Rules]
+0 0 0 0 0 0 0 1, 3 2 1 1 0 5 (1) : 1
+0 0 0 0 0 0 0 2, 5 3 1 2 0 4 (1) : 1
+0 0 0 0 0 0 0 3, 1 1 3 3 0 3 (1) : 1
+0 0 0 0 0 0 0 4, 2 3 2 4 0 2 (1) : 1
+0 0 0 0 0 0 0 5, 4 3 2 5 0 1 (1) : 1
+1 0 0 0 0 0 0 0, 0 5 0 0 0 0 (1) : 1
+2 0 0 0 0 0 0 0, 0 4 0 0 0 0 (1) : 1
+3 0 0 0 0 0 0 0, 0 3 0 0 0 0 (1) : 1
+4 0 0 0 0 0 0 0, 0 2 0 0 0 0 (1) : 1
+5 0 0 0 0 0 0 0, 0 1 0 0 0 0 (1) : 1
+0 0 1 0 0 0 0 0, 0 0 0 0 5 0 (1) : 1
+0 0 2 0 0 0 0 0, 0 0 0 0 2 0 (1) : 1
+0 0 3 0 0 0 0 0, 1 0 0 0 1 0 (1) : 1
+0 0 0 0 0 1 0 0, 0 2 0 0 0 0 (1) : 1
+0 0 0 0 0 2 0 0, 0 2 0 0 0 0 (1) : 1
+0 0 0 0 0 3 0 0, 0 1 0 0 0 0 (1) : 1
+0 0 0 0 0 4 0 0, 0 3 0 0 0 0 (1) : 1
+0 0 0 0 0 5 0 0, 0 5 0 0 0 0 (1) : 1
+0 0 0 0 0 0 1 0, 0 0 1 1 0 5 (1) : 1
+0 0 0 0 0 0 2 0, 5 1 3 0 3 0 (1) : 1
+0 0 0 0 0 0 3 0, 0 0 1 5 0 1 (1) : 1

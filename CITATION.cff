@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software or these data, please cite them as below."
+title: "Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions: code, data and audio examples"
+authors:
+  - family-names: "Cádiz"
+    given-names: "Rodrigo F."
+    affiliation: "Pontificia Universidad Católica de Chile"
+version: "1.0"
+date-released: "2026-12-24"
+license: MIT
+repository-code: "https://github.com/rodrigocadiz/fuzzy-explainable-sound-synthesis"
+url: "https://rodrigocadiz.github.io/fuzzy-explainable-sound-synthesis/"

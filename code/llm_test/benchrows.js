@@ -1,0 +1,21 @@
+// Rows of Table "bench" for the paper, from the rerun of the model-free controllers and the model measurements.
+const fs = require('fs'), B = require('../bench.js');
+const mean = a => { a = a.filter(Number.isFinite); return a.reduce((x, y) => x + y, 0) / a.length; }, p = v => (100 * v).toFixed(0);
+const all = Object.assign({}, JSON.parse(fs.readFileSync('../results/bench_nomodel_24a.json')), JSON.parse(fs.readFileSync('../results/bench_nomodel_24b.json')));
+console.log('sentences in rerun:', Object.keys(all).length);
+const S = JSON.parse(fs.readFileSync('sound_summary.json')), by = (l, i) => S.filter(x => x.label === l)[i || 0];
+const ctl = k => { const rs = []; for (const id in all) rs.push(...all[id][k]); const co = rs.filter(r => r.course); return { at1: p(mean(rs.map(r => r.untuned.err))), tuned: p(mean(rs.map(r => r.tuned.err))), side1: p(mean(rs.map(r => r.untuned.spill))), sideT: p(mean(rs.map(r => r.tuned.spill))), noeff: rs.reduce((a, r) => a + r.ownNoEffect, 0) + ' of ' + rs.reduce((a, r) => a + r.ownAsked, 0), course: co.reduce((a, r) => a + r.course.ok, 0) + ' of ' + co.reduce((a, r) => a + r.course.n, 0) }; };
+const line = (name, o, course) => `${name} & ${o.at1} & ${o.tuned} & ${o.side1} & ${o.sideT} & ${o.noeff} & ${course || o.course} \\\\\n`;
+const C = {}; for (const k of ['hand', 'lexicon', 'retrieval', 'randomRules', 'random']) C[k] = ctl(k);
+console.log(JSON.stringify(C)); console.log('check hand/lexicon against my own runs:', by('hand').tuned, by('lexicon').tuned);
+let t = '\\multicolumn{7}{@{}l}{\\emph{First set: 20 descriptions, 12 of which name the words}} \\\\\n';
+t += line('Hand-written rules, annotated degrees', C.hand);
+t += line('Hand-written rules, word list', C.lexicon, by('lexicon').course);
+t += line('Hand-written rules, plan by Qwen2.5 32.8B', by('q32 plan'));
+t += line('Hand-written rules, plan by Phi-4', by('phi4 plan'));
+t += line('Rules written by Qwen2.5 32.8B', by('q32 own rules'));
+t += 'Rules written by Qwen2.5 1.5B, in the browser & 74 & 68 & 17 & 14 & 30 of 51 & 1 of 10 \\\\\n';
+t += line('Nearest worked example', C.retrieval) + line('Random rules, annotated degrees', C.randomRules) + line('Random valid answer', C.random);
+t += '\\midrule\n\\multicolumn{7}{@{}l}{\\emph{Second set: 24 descriptions, none of which names the words}} \\\\\n';
+t += line('Hand-written rules, annotated degrees', by('hand', 1)) + line('Hand-written rules, word list', by('lexicon', 1)) + line('Hand-written rules, plan by Qwen2.5 32.8B', by('q32 plan', 1)) + line('Hand-written rules, plan by Phi-4', by('phi4 plan', 1));
+fs.writeFileSync('tab_bench.tex', t); fs.writeFileSync('bench_ctl.json', JSON.stringify(C)); console.log(t);

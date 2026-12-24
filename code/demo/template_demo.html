@@ -1,0 +1,921 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</title>
+<meta name="description" content="Sound synthesis from a verbal description by means of fuzzy rules, without recordings or training.">
+<style>
+/* An instrument, not a form. Top: say it, engine, time. Left: the words as knobs. Centre: the cloud. Bottom: a folding panel of tabs.
+   One colour per word, used on its knob, its rules and the particles its rules are moving. */
+:root {
+  --bg: #0e1312; --panel: #161c1b; --raised: #1d2524; --ink: #e6ece9; --muted: #8b9894; --line: #2a3432; --accent: #5cc4c0; --accent-soft: #1b3a39; --warm: #f0a36b;
+  --p0: #5cc4c0; --p1: #f0a36b; --p2: #a99bf5; --p3: #86d08a; --p4: #f08bb8;
+  --display: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #eef0ed; --panel: #ffffff; --raised: #f5f6f4; --ink: #1c2422; --muted: #5f6a66; --line: #d3d8d4; --accent: #0d6b6e; --accent-soft: #cfe6e4; --warm: #b4541a;
+  --p0: #0d6b6e; --p1: #b4541a; --p2: #5b4bb5; --p3: #2f7d32; --p4: #b0306a; color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--display); font-size: 13.5px; line-height: 1.4; }
+button, select { font: inherit; color: var(--ink); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer; }
+button:hover:not(:disabled), select:hover { border-color: var(--accent); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: 0.5; cursor: default; }
+.hidden { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+h2 { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin: 0 0 8px; }
+.hint { color: var(--muted); font-size: 12px; margin: 6px 0 0; max-width: 78ch; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; align-items: center; }
+
+/* ---- top bar */
+header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px 16px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 12px; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; letter-spacing: 0.04em; text-transform: uppercase; }
+.tabs { display: flex; gap: 2px; background: var(--bg); padding: 2px; border-radius: 7px; border: 1px solid var(--line); }
+.tabs button { border: 0; background: transparent; padding: 3px 9px; font-size: 12px; color: var(--muted); }
+.tabs button[aria-selected="true"] { background: var(--raised); color: var(--ink); }
+#prompt { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+textarea { width: 100%; font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; resize: none; height: 34px; line-height: 1.35; }
+#writeRules { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; }
+.right { display: flex; align-items: center; gap: 8px; }
+#power { background: var(--accent); color: var(--bg); border-color: var(--accent); font-weight: 600; min-width: 96px; }
+#power[aria-pressed="true"] { background: transparent; color: var(--accent); }
+#meter { width: 54px; height: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; } #meter div { height: 100%; width: 0; background: var(--accent); }
+#bar2 { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; padding: 7px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+.seg label { display: flex; align-items: center; padding: 3px 10px; border-radius: 5px; cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.seg label:has(input:checked) { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.lab { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); margin-right: 6px; }
+.inl { display: inline-flex; align-items: center; gap: 6px; }
+.inl input[type=range] { width: 120px; } .inl output { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 52px; }
+#llmStatus { margin: 0; padding: 6px 16px; font-size: 12.5px; color: var(--muted); white-space: pre-wrap; border-bottom: 1px solid var(--line); background: var(--bg); }
+
+/* ---- main: words left, cloud centre */
+main { display: grid; grid-template-columns: 292px minmax(0, 1fr); gap: 12px; padding: 12px 16px 0; align-items: stretch; }
+@media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } header { grid-template-columns: minmax(0, 1fr); } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-width: 0; }
+#wordSliders { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px 4px; }
+.knob { display: flex; flex-direction: column; align-items: center; gap: 1px; transition: opacity 0.2s; }
+.knob svg { width: 54px; height: 54px; cursor: ns-resize; touch-action: none; border-radius: 50%; }
+.knob .trk { stroke: var(--line); } .knob .val { stroke: var(--wc); } .knob .reach { stroke: var(--ink); opacity: 0.85; }
+.knob path { fill: none; stroke-linecap: round; }
+.knob .dot { fill: var(--wc); }
+.knob label { font-size: 11.5px; font-weight: 500; cursor: default; }
+.knob output { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+#presets button { padding: 3px 8px; font-size: 12px; }
+.ctl { display: grid; grid-template-columns: 88px minmax(0, 1fr) 62px; align-items: center; gap: 8px; margin: 4px 0; }
+.ctl label { font-weight: 500; } .ctl output { font-family: var(--mono); font-size: 12px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.group { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+#stage { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+#stage .bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+#stage .bar span { font-family: var(--mono); }
+canvas { display: block; width: 100%; height: clamp(300px, 46vh, 560px); }
+#state { font-family: var(--mono); font-size: 11.5px; padding: 7px 12px; border-top: 1px solid var(--line); color: var(--muted); overflow-x: auto; white-space: pre; min-height: 30px; }
+
+/* ---- bottom panel */
+#panel { margin: 12px 16px 20px; padding: 0; }
+#panelTabs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+#panelTabs button[role=tab] { border: 0; background: transparent; color: var(--muted); padding: 5px 12px; border-radius: 6px; font-weight: 500; }
+#panelTabs button[role=tab][aria-selected="true"] { background: var(--raised); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+#fold { margin-left: auto; font-size: 12px; padding: 3px 9px; }
+#panel.folded .tabpanel { display: none; } #panel.folded #panelTabs { border-bottom: 0; }
+.tabpanel { padding: 12px; }
+#baseRow { gap: 6px 14px; margin: 0 0 8px; } #baseRow label { display: flex; gap: 5px; align-items: center; }
+#rules { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 5px; max-height: 420px; overflow-y: auto; }
+#rules li { position: relative; display: flex; flex-wrap: wrap; gap: 7px; align-items: flex-start; padding: 6px 8px 6px 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); font-size: 12.5px; overflow: hidden; }
+#rules li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--wc, var(--muted)); }
+#rules li .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--wc, var(--accent)); opacity: 0.2; z-index: 0; }
+#rules li > *:not(.fill) { position: relative; z-index: 1; }
+#rules li:hover, #rules li:focus-within { border-color: var(--wc, var(--accent)); }
+#rules li .id { font-family: var(--mono); color: var(--muted); min-width: 22px; }
+#rules li .txt { flex: 1 1 0; min-width: 0; }
+#rules li.off .txt { color: var(--muted); text-decoration: line-through; }
+#rules input[type=checkbox] { margin: 2px 0 0; accent-color: var(--accent); }
+#rules li .gain { margin-left: auto; padding: 0 5px; font-family: var(--mono); color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; cursor: ns-resize; border-radius: 4px; border: 1px solid transparent; touch-action: none; user-select: none; }
+#rules li .gain:hover { border-color: var(--line); } #rules li .gain.moved { color: var(--warm); font-weight: 500; }
+#rules li .tag { font-family: var(--mono); font-size: 10px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; margin-left: 5px; }
+#rules li .edit { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 0 2px 44px; }
+#rules li .edit select, #rules li .edit button { font-size: 11.5px; padding: 2px 4px; max-width: 100%; border-radius: 12px; }
+#tuneOut { font-size: 12.5px; margin: 6px 0 4px; }
+#tuneOut table { border-collapse: collapse; width: 100%; max-width: 760px; font-family: var(--mono); font-size: 12px; margin: 4px 0; }
+#tuneOut th, #tuneOut td { text-align: right; padding: 3px 8px; border-bottom: 1px solid var(--line); }
+#tuneOut th:first-child, #tuneOut td:first-child { text-align: left; } #tuneOut th { color: var(--muted); font-weight: 500; } #tuneOut .warn { color: var(--warm); }
+#modelRow { display: grid; grid-template-columns: minmax(0, 420px) auto; gap: 6px; margin: 6px 0; } #modelRow select { min-width: 0; font-size: 12.5px; }
+#lane { width: 100%; max-width: 900px; display: block; margin-top: 8px; }
+#lane text { fill: var(--muted); font-family: var(--mono); font-size: 10px; } #lane .mf { fill: var(--accent); fill-opacity: 0.13; stroke: var(--accent); stroke-opacity: 0.6; stroke-width: 1; }
+#lane .rl { fill: var(--wc); fill-opacity: 0.55; } #lane .ph { stroke: var(--ink); stroke-width: 1.5; } #lane .ax { stroke: var(--line); }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 4px 28px; max-width: 900px; }
+.mode2006 .wonly { display: none !important; }
+/* ---- demo additions */
+.sr { width: 1px !important; right: 0; }
+#wordSliders .knob { position: relative; }
+body:not(.mode2006) .only06 { display: none; }
+.brand { min-width: 0; } h1 { text-transform: none; letter-spacing: 0; font-size: 18px; line-height: 1.25; }
+header { grid-template-columns: minmax(0, 1fr) auto; } .brand { grid-column: 1 / -1; }
+#intro { padding: 10px 16px 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#intro p { margin: 0 0 6px; max-width: 105ch; font-size: 14px; }
+#examples button { border-radius: 14px; font-size: 12.5px; padding: 4px 12px; text-align: left; } #examples button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+summary { cursor: pointer; color: var(--muted); font-size: 12.5px; } summary:hover { color: var(--ink); }
+#vocabList { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 3px 18px; padding: 8px 0 4px; font-size: 12.5px; color: var(--muted); }
+#vocabList b { color: var(--wc); font-weight: 600; }
+.mirror { margin: 0 0 10px; padding: 8px 12px; background: var(--accent-soft); border-radius: 6px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; } .mirror:empty { display: none; }
+#llmStatus { font-size: 13px; color: var(--ink); } #llmStatus.warn { color: var(--warm); } #llmStatus button { padding: 1px 8px; font-size: 12px; border-radius: 12px; margin: 3px 4px 0 0; }
+.kv { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 8px; align-items: center; margin: 5px 0; font-weight: 500; } .kv .seg { justify-self: start; }
+#stage canvas { height: clamp(230px, 34vh, 420px); }
+#why { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); flex: 1; }
+#planCol, #nowCol { padding: 12px; min-width: 0; } #nowCol { border-left: 1px solid var(--line); }
+#cards { display: flex; flex-direction: column; gap: 6px; }
+.card { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; background: var(--raised); }
+.card.on { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.card .prog { position: absolute; left: 0; bottom: 0; height: 2px; width: 0; background: var(--accent); }
+.card .t { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; } .card .t span:last-child { font-family: var(--mono); font-weight: 400; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.card .w { font-size: 12.5px; color: var(--muted); } .card .w b { color: var(--wc); font-weight: 600; }
+#planOut { font-size: 12.5px; } #planOut table { border-collapse: collapse; width: 100%; margin-top: 4px; } #planOut th, #planOut td { text-align: left; padding: 2px 8px 2px 0; border-bottom: 1px solid var(--line); font-weight: 400; } #planOut th { color: var(--muted); }
+#now { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 5px; min-height: 150px; }
+#now li { position: relative; overflow: hidden; border: 1px solid var(--line); border-left: 3px solid var(--wc, var(--muted)); border-radius: 6px; background: var(--raised); padding: 5px 9px; font-size: 12.5px; }
+#now li i { position: absolute; inset: 0 auto 0 0; background: var(--wc, var(--muted)); opacity: 0.2; transition: width 0.25s linear; } #now li span { position: relative; }
+.linky { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: 12.5px; }
+.tabpanel .row label { display: inline-flex; gap: 5px; align-items: center; }
+footer { padding: 0 16px 20px; color: var(--muted); font-size: 12px; max-width: 110ch; } footer a { color: var(--accent); }
+@media (max-width: 1100px) { #why { grid-template-columns: minmax(0, 1fr); } #nowCol { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 860px) { header { grid-template-columns: minmax(0, 1fr); } #stage { order: -1; } .right { justify-content: flex-start; } #stage .bar { flex-wrap: wrap; } #prompt { grid-template-columns: minmax(0, 1fr); } textarea { height: 54px; } main, #intro, header { padding-left: 10px; padding-right: 10px; } #panel { margin-left: 10px; margin-right: 10px; } }
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><h1>Fuzzy, Explainable and Training-Free Sound Synthesis from Verbal Descriptions</h1><button id="tabWords" class="only06">Back to the main instrument</button></div>
+  <div id="prompt" class="wonly">
+    <textarea id="sentence" rows="1" aria-label="Describe the sound and how it changes" placeholder="a hollow tone that slowly turns metallic and unstable"></textarea>
+    <button id="writeRules" title="Turn the sentence into a plan and rules, and play them">Make this sound</button>
+  </div>
+  <div class="right">
+    <div id="meter" title="output level" aria-hidden="true"><div></div></div>
+    <button id="theme" title="Dark or light" aria-label="Switch between dark and light">Light</button>
+    <button id="power" aria-pressed="false">Start sound</button>
+  </div>
+</header>
+<div id="intro" class="wonly">
+  <p>This system synthesizes sound from a verbal description. The description is divided into stages, each associated with one or more timbre words, and each stage is converted into a set of fuzzy rules. The rules control the frequency, level and stereo position of 24 particles, which are either sinusoidal partials or streams of grains. The system uses no recordings and requires no training. The rules active at each moment are displayed while the sound plays.</p>
+  <div class="row" id="examples" aria-label="Example sentences"><span class="lab">Try one</span></div>
+  <details id="vocab"><summary>Which words does it know?</summary><div id="vocabList"></div></details>
+</div>
+<p id="llmStatus" class="wonly" role="status" aria-live="polite">Press an example, type your own sentence, or turn the knobs.</p>
+<main>
+  <section id="controls" aria-label="Controls">
+    <div id="cWords">
+      <h2>The words</h2>
+      <p class="hint" id="knobHint" style="margin:0 0 8px"></p>
+      <div id="wordSliders"></div>
+      <details style="margin-top:8px"><summary>Ready-made combinations</summary><div class="row" id="presets" aria-label="Combinations of words"></div></details>
+      <div class="group">
+        <h2>Performer</h2>
+        <div class="ctl"><label for="pitch">pitch</label><input id="pitch" type="range" min="0" max="1" step="0.001" value="0.42"><output id="pitchO"></output></div>
+        <div class="ctl"><label for="level">loudness</label><input id="level" type="range" min="0" max="1" step="0.01" value="0.5"><output id="levelO"></output></div>
+      </div>
+      <div class="group">
+        <h2>Kind of sound</h2>
+        <div class="kv"><span>particles are</span><span class="seg" role="radiogroup" aria-label="What a particle is"><label><input type="radio" name="eng" id="engAdd" checked>partials</label><label><input type="radio" name="eng" id="engGran">grains</label></span></div>
+        <div class="kv"><span>time</span><span class="seg" role="radiogroup" aria-label="Endless or finite"><label><input type="radio" name="smode" id="modeLoop" checked>endless</label><label><input type="radio" name="smode" id="modeFinite">one sound</label></span></div>
+        <div class="ctl"><label for="wTimeSpan" id="spanLabel">loop length</label><input id="wTimeSpan" type="range" min="0" max="1" step="0.001" value="0.525"><output id="wTimeSpanO"></output></div>
+      </div>
+    </div>
+    <div id="c2006" class="hidden">
+      <h2>Rule base</h2>
+      <select id="fisSel" aria-label="Rule base"></select>
+      <p class="hint" id="fisNote"></p>
+      <div class="group">
+        <h2>Clock</h2>
+        <div class="ctl"><label for="period">rule step</label><input id="period" type="range" min="0" max="1" step="0.001" value="1"><output id="periodO"></output></div>
+        <div class="ctl"><label for="timeSteps">time span</label><input id="timeSteps" type="range" min="20" max="2000" step="10" value="100"><output id="timeStepsO"></output></div>
+        <div class="row"><button id="reinit">New initial state</button><label style="display:flex;gap:6px;align-items:center"><input id="loopTime" type="checkbox" checked> loop time</label></div>
+        <p class="hint">The patch steps the rules once per second (metro 1000). Move the step toward 5 ms to hear the same rules as a faster process.</p>
+      </div>
+      <div class="group">
+        <h2>Coupling and level</h2>
+        <div class="ctl"><label for="maxdf">max-df</label><input id="maxdf" type="range" min="0" max="0.005" step="0.0001" value="0.001"><output id="maxdfO"></output></div>
+        <div class="ctl"><label for="level2">loudness</label><input id="level2" type="range" min="0" max="1" step="0.01" value="0.5"><output id="level2O"></output></div>
+        <p class="hint">Five particles, as in multiple-particles.pd: 200 to 1000, 800 to 1000, 20 to 200, 400 to 700 and 150 to 300 Hz.</p>
+      </div>
+    </div>
+  </section>
+  <section id="stage" aria-label="Particles">
+    <div class="bar"><div id="stageTitle">The cloud</div>
+      <span class="seg wonly" role="radiogroup" aria-label="Picture"><label><input type="radio" name="view" id="viewCloud" checked>cloud</label><label><input type="radio" name="view" id="viewTraj">trajectories</label></span>
+      <span id="clock"></span><button id="restartTime" class="wonly" title="Play from the start">&#9654; From the start</button></div>
+    <canvas id="cv" width="900" height="440"></canvas>
+    <div id="state"></div>
+    <div id="why" class="wonly">
+      <div id="planCol">
+        <h2>The plan</h2>
+        <div id="cards"></div>
+        <div class="row" id="planBtns"><button id="planMeasure" disabled title="Renders the sound, measures it and compares it with the plan">Check the sound against the plan</button><button id="planTune" disabled title="Adjusts only how strongly each rule acts, never what it says">Tune to the plan</button></div>
+        <div id="planOut" aria-live="polite"></div>
+      </div>
+      <div id="nowCol">
+        <h2>Why it sounds like this now</h2>
+        <ul id="now"></ul>
+        <button id="allRules" class="linky">See and switch every rule</button>
+      </div>
+    </div>
+  </section>
+</main>
+<section id="panel" class="folded" aria-label="Details">
+  <div id="panelTabs" role="tablist" aria-label="Details">
+    <button role="tab" data-tab="rules" aria-selected="false">All rules</button>
+    <button role="tab" data-tab="time" class="wonly" aria-selected="false">Time</button>
+    <button role="tab" data-tab="tune" class="wonly" aria-selected="false">Tune</button>
+        <button role="tab" data-tab="engine" class="wonly" aria-selected="false">Engine</button>
+    <button role="tab" data-tab="model" class="wonly" aria-selected="false">Language model (optional)</button>
+    <button role="tab" data-tab="research" class="wonly" aria-selected="false">Advanced</button>
+    <button id="fold" aria-expanded="false" title="Fold or unfold this panel">Unfold</button>
+  </div>
+  <div class="tabpanel" data-panel="rules">
+    <div class="row wonly" id="baseRow" role="radiogroup" aria-label="Rule base">
+      <label><input type="radio" name="base" id="baseHand" value="hand" checked> written by hand (<span id="nHand"></span>)</label>
+      <label><input type="radio" name="base" id="baseSent" value="sentence" disabled> from the sentence (<span id="nSent">0</span>)</label>
+      <button id="addRule" class="hidden">Add rule</button>
+      <label><input type="checkbox" id="onlyAsked"> show only the rules of the words asked</label>
+    </div>
+    <h2 id="rulesTitle">Rules, with how strongly each fires now</h2>
+    <ul id="rules"></ul>
+    <p class="hint wonly">The bar behind a rule is how strongly it fires now. Point at a rule to see its particles ringed in the cloud. The number at the end is the rule's strength: drag it up or down, double click to reset. Untick a rule to hear what it contributes.</p>
+    <p class="hint" id="blurb"></p>
+  </div>
+  <div class="tabpanel hidden wonly" data-panel="time">
+    <p class="hint" style="margin-top:0">Rules can read time: start, early, middle, late, end. In an endless sound time goes round once per loop. One sound with a duration is over when time arrives; how it comes in, changes and dies away is written in the rules: the three "shape" rules, and any rule that reads time. The switch and the duration are at the left, under "Kind of sound".</p>
+    <svg id="lane" viewBox="0 0 1000 120" role="img" aria-label="The five time conditions along the duration, and the rules that read time"></svg>
+  </div>
+  <div class="tabpanel hidden wonly" data-panel="tune">
+    <div id="tuneBox">
+      <div class="row"><button id="tune">Tune strengths to the words</button><button id="resetGains">Reset strengths</button><button id="course">Check the course in time</button></div>
+      <p class="hint">Tuning renders the present setting off line, measures it, and changes only how strongly each rule acts, between &times;0.25 and &times;4. No rule can change direction, so every sentence stays true. After tuning, the thin inner arc on a word's knob shows how far the sound got. The measures are our definitions of the words, not a listener's.</p>
+      <div id="tuneOut" aria-live="polite"></div>
+    </div>
+  </div>
+  <div class="tabpanel hidden wonly" data-panel="model">
+    <p class="mirror" role="status"></p>
+    <div id="modelRow"><select id="modelSel" aria-label="Language model"><option value="">language model: press Load</option></select><button id="loadModel">Load</button></div>
+    <div class="row" role="radiogroup" aria-label="Who reads the sentence"><span class="lab">The sentence is read by</span><label><input type="radio" name="reader" id="readList" checked> the word list (no download)</label><label><input type="radio" name="reader" id="readModel" disabled> the language model</label><button id="revise" disabled>Revise from measurements</button></div>
+
+    <p class="hint">Not needed for anything on this page. A small language model can run inside the browser and write the plan and the rules itself, choosing from the same menus you see in the rules. It is not trained on this instrument and never touches the sound. The first load downloads several hundred megabytes and needs WebGPU (Chrome or Edge).</p>
+  </div>
+  <div class="tabpanel hidden wonly" data-panel="engine">
+    <div class="cols">
+      <div>
+        <div id="grainCtl" class="hidden">
+          <div class="ctl"><label for="grainMs">grain length</label><input id="grainMs" type="range" min="0" max="1" step="0.001" value="0.564"><output id="grainMsO"></output></div>
+          <div class="ctl"><label for="grainRate">grains / s</label><input id="grainRate" type="range" min="0" max="1" step="0.001" value="0.646"><output id="grainRateO"></output></div>
+        </div>
+        <p class="hint" id="engHint"></p>
+      </div>
+      <div>
+        <div class="ctl"><label for="particles">particles</label><input id="particles" type="range" min="4" max="64" step="1" value="24"><output id="particlesO"></output></div>
+        <div class="ctl"><label for="radius">neighbourhood</label><input id="radius" type="range" min="0.05" max="0.5" step="0.01" value="0.25"><output id="radiusO"></output></div>
+        <div class="ctl"><label for="cruise">cruise speed</label><input id="cruise" type="range" min="0.02" max="0.15" step="0.005" value="0.06"><output id="cruiseO"></output></div>
+        <div class="ctl"><label for="pulseRate">pulse clock</label><input id="pulseRate" type="range" min="0.5" max="12" step="0.1" value="3"><output id="pulseRateO"></output></div>
+        <div class="ctl"><label for="vibRate">shared clock</label><input id="vibRate" type="range" min="0.5" max="9" step="0.1" value="5.5"><output id="vibRateO"></output></div>
+        <p class="hint">The rules run about 750 times per second, once for every particle.</p>
+      </div>
+    </div>
+  </div>
+  <div class="tabpanel hidden wonly" data-panel="research">
+    <p class="mirror" role="status"></p>
+    <div class="row"><button id="tab2006">Open the 2006 system (port of the Pd patches)</button><button id="saveTrace">Save with trace</button><button id="bench" title="Runs a fixed set of sentences through the loaded model, with and without the schema, measures every answer and saves the results as a file">Run benchmark</button></div>
+    <p class="hint">"Save with trace" writes a WAV rendered off line from the present settings and a file with the firing of every rule and the state of every particle over time. "Run benchmark" loads the language model if needed and takes 10 to 20 minutes.</p>
+  </div>
+</section>
+<footer><a href="https://rodrigocadiz.com">Rodrigo F. C&aacute;diz</a>, Pontificia Universidad Cat&oacute;lica de Chile. The measures shown here are our definitions of the words, not a listener's judgement.</footer>
+<script id="core">/*__CORE__*/</script>
+<script id="measures">/*__MEASURES__*/</script>
+<script id="tuner">/*__TUNE__*/</script>
+<script id="llmjs">/*__LLM__*/</script>
+<script id="benchjs">/*__BENCH__*/</script>
+<script>
+const FIS = /*__FIS__*/;
+const FIS_NOTES = {
+  parttime2: 'parttime2.fis (same file as eureka.fis), used by multiple-particles-time.pd. 21 rules, with Time.',
+  fuzzyparticle: 'fuzzyparticle.fis, 19 January 2006. 33 rules, with Time. Not used by the surviving patches.',
+  part: 'part.fis, used by multiple-particles.pd. 21 rules, three sets per variable, no Time.'
+};
+const PRESETS = [
+  ['plain', {}],
+  ['very hollow', { hollow: 1 }],
+  ['hollow, pulsing', { hollow: 0.9, pulsing: 0.8 }],
+  ['metallic', { metallic: 1 }],
+  ['metallic, swarming', { metallic: 0.8, swarming: 0.7 }],
+  ['nasal, fused', { nasal: 0.9, fused: 0.6 }],
+  ['airy, shimmering', { airy: 0.7, shimmering: 0.6 }],
+  ['somewhat hollow, somewhat metallic, swarming', { hollow: 0.5, metallic: 0.5, swarming: 1 }],
+  ['grain cloud (granular)', { grainy: 0.6, sparse: 0.5, scattered: 0.8 }],
+  ['flock', { aligned: 1 }],
+  ['no order', { drifting: 1 }],
+  ['flock, somewhat agitated', { aligned: 1, agitated: 0.35 }],
+  ['flock in clusters', { aligned: 0.7, gathered: 0.5 }]
+];
+const $ = id => document.getElementById(id);
+const state = { mode: 'words', words: {}, rules: {}, gains: {}, fis: 'parttime2', base: 'hand', sentRules: [], view: 'cloud', tab: '', hl: -1 };
+for (const r of FP_RULES) state.gains[r.id] = 1;
+const activeRules = () => state.base === 'sentence' && state.sentRules.length ? state.sentRules : FP_RULES;
+const local = new FpEngine(48000);          // drives the picture before the sound starts, and the sound if worklets are refused
+let ctx = null, node = null, viaWorklet = false, lastSnap = null, running = false;
+
+function send(m) { local.msg(m); if (node && viaWorklet) node.port.postMessage(m); }
+
+// ---------- controls
+const pitchHz = v => 40 * Math.pow(440 / 40, v);
+const periodS = v => 0.005 * Math.pow(200, v);
+const grainMsOf = v => 5 * Math.pow(40, v), grainRateOf = v => 2 * Math.pow(50, v);      // 5 to 200 ms; 2 to 100 grains per second per particle
+const spanS = v => 0.2 * Math.pow(300, v), spanV = s => Math.log(s / 0.2) / Math.log(300);       // 0.2 s to 60 s
+function bind(id, target, key, map, fmt) {
+  const el = $(id), out = $(id + 'O');
+  const apply = () => { const v = map ? map(+el.value) : +el.value; out.textContent = fmt(v); send({ type: 'set', target, key, value: v }); };
+  el.addEventListener('input', apply); apply(); return apply;
+}
+const binds = [
+  bind('pitch', 'words', 'pitch', pitchHz, v => v.toFixed(0) + ' Hz'),
+  bind('level', 'words', 'level', null, v => v.toFixed(2)),
+  bind('particles', 'words', 'particles', null, v => String(v)),
+  bind('pulseRate', 'words', 'pulseRate', null, v => v.toFixed(1) + ' Hz'),
+  bind('radius', 'words', 'radius', null, v => v.toFixed(2) + ' of the plane'),
+  bind('cruise', 'words', 'cruise', null, v => v.toFixed(3) + ' per s'),
+  bind('vibRate', 'words', 'vibRate', null, v => v.toFixed(1) + ' Hz'),
+  bind('grainMs', 'words', 'grainMs', grainMsOf, v => v.toFixed(0) + ' ms'),
+  bind('grainRate', 'words', 'grainRate', grainRateOf, v => v.toFixed(v < 10 ? 1 : 0) + ' per s'),
+  bind('wTimeSpan', 'words', 'timeSpan', spanS, v => (v < 10 ? v.toFixed(2) : v.toFixed(0)) + ' s'),
+  bind('period', '2006', 'period', periodS, v => v >= 1 ? v.toFixed(2) + ' s' : (v * 1000).toFixed(0) + ' ms'),
+  bind('timeSteps', '2006', 'timeSteps', null, v => v + ' st'),
+  bind('maxdf', '2006', 'maxdf', null, v => v.toFixed(4)),
+  bind('level2', '2006', 'level', null, v => v.toFixed(2))
+];
+$('loopTime').addEventListener('change', e => send({ type: 'set', target: '2006', key: 'loopTime', value: e.target.checked ? 1 : 0 }));
+$('reinit').addEventListener('click', () => { send({ type: 'init' }); clearStage(); });
+
+// ---------- interface: colours, knobs, tabs, folding, pictures (redesign of 1 Dec 2026)
+const WORD_COL = { hollow: '#5cc4c0', nasal: '#f0a36b', metallic: '#7fb2e5', fused: '#86d08a', swarming: '#f08bb8', pulsing: '#f2d15c', shimmering: '#a99bf5', airy: '#9fd8f0', grainy: '#e58a5a', sparse: '#b8c46a', scattered: '#d98be0', drifting: '#6fb0a0', aligned: '#e8c07a', gathered: '#c58f6a', agitated: '#e07a7a', calm: '#8fb8d8', shape: '#9aa5a1' };
+const KA0 = 135, KSW = 270;                 // a knob's arc: 270 degrees, starting at lower left
+function arcPath(r, a, b) { const q = d => [32 + r * Math.cos(d * Math.PI / 180), 32 + r * Math.sin(d * Math.PI / 180)], s = q(a), e = q(b); return 'M' + s[0].toFixed(2) + ' ' + s[1].toFixed(2) + ' A' + r + ' ' + r + ' 0 ' + (b - a > 180 ? 1 : 0) + ' 1 ' + e[0].toFixed(2) + ' ' + e[1].toFixed(2); }
+const planStage = () => { if (!state.plan) return null; const tm = lastSnap && lastSnap.tm || 0; let a = 0; for (let k = 0; k < state.plan.stages.length; k++) { a += state.plan.stages[k].share; if (tm < a - 1e-9 || k === state.plan.stages.length - 1) return { k, st: state.plan.stages[k], from: a - state.plan.stages[k].share, tm }; } };
+const shownDegree = w => { const p = planStage(); return p ? (p.st.words[w] || 0) : (state.words[w] || 0); };      // with a plan, the degree the present stage asks for
+function drawKnob(w) {
+  const v = shownDegree(w), k = $('k_' + w); if (!k) return;
+  k.setAttribute('d', v > 0.004 ? arcPath(24, KA0, KA0 + KSW * v) : '');
+  const a = (KA0 + KSW * v) * Math.PI / 180; $('kd_' + w).setAttribute('cx', (32 + 24 * Math.cos(a)).toFixed(2)); $('kd_' + w).setAttribute('cy', (32 + 24 * Math.sin(a)).toFixed(2));
+  $('ks_' + w).setAttribute('aria-valuenow', v.toFixed(2)); $('w_' + w + 'O').textContent = v.toFixed(2);
+}
+function setReach(w, r) { const el = $('kr_' + w); if (el) el.setAttribute('d', r > 0.01 ? arcPath(16.5, KA0, KA0 + KSW * Math.min(1, r)) : ''); }     // inner arc: how far the sound got, by measurement
+// drag up and down (Shift for fine steps), arrow keys, Home and End, double click to reset
+function dragValue(el, get, set, o) {
+  let y0 = 0, v0 = 0, on = false;
+  el.addEventListener('pointerdown', e => { on = true; y0 = e.clientY; v0 = get(); try { el.setPointerCapture(e.pointerId); } catch (x) {} e.preventDefault(); });
+  el.addEventListener('pointermove', e => { if (on) set(o.move(v0, y0 - e.clientY, e.shiftKey)); });
+  const end = () => { on = false; }; el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('dblclick', () => set(o.reset));
+  el.addEventListener('keydown', e => { const k = e.key; let v = null;
+    if (k === 'ArrowUp' || k === 'ArrowRight') v = o.step(get(), 1, e.shiftKey); else if (k === 'ArrowDown' || k === 'ArrowLeft') v = o.step(get(), -1, e.shiftKey); else if (k === 'Home') v = o.min; else if (k === 'End') v = o.max;
+    if (v !== null) { e.preventDefault(); set(v); } });
+}
+const c01 = v => Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+const ws = $('wordSliders');
+for (const w of FP_WORDS) {
+  state.words[w] = 0;
+  const d = document.createElement('div'); d.className = 'knob'; d.style.setProperty('--wc', WORD_COL[w]);
+  d.innerHTML = `<svg id="ks_${w}" viewBox="0 0 64 64" role="slider" tabindex="0" aria-label="${w}" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><path class="trk" stroke-width="5" d="${arcPath(24, KA0, KA0 + KSW)}"/><path class="val" id="k_${w}" stroke-width="5"/><path class="reach" id="kr_${w}" stroke-width="2"/><circle class="dot" id="kd_${w}" r="3.4"/></svg><label for="w_${w}">${w}</label><output id="w_${w}O">0.00</output><input class="sr" tabindex="-1" aria-hidden="true" id="w_${w}" type="range" min="0" max="1" step="0.01" value="0">`;
+  ws.appendChild(d);
+  d.querySelector('input').addEventListener('input', e => turn(w, +e.target.value));
+  dragValue(d.querySelector('svg'), () => shownDegree(w), v => turn(w, c01(v)),
+    { move: (v0, dy, fine) => v0 + dy / (fine ? 600 : 150), step: (v, s, fine) => v + s * (fine ? 0.01 : 0.05), reset: 0, min: 0, max: 1 });
+}
+function byHand(words) {                    // leave the sentence and its plan: the hand-written rules, endless, with these degrees
+  if (state.plan || state.base === 'sentence') { setPlan(null); setBase('hand'); setSoundMode('loop'); markExample(null); }
+  if (FP_GRAIN_WORDS.some(w => words[w] > 0)) setEngine('granular');
+  for (const w of FP_WORDS) setWord(w, words[w] || 0); drawPlan();
+}
+function turn(w, v) {
+  if (state.plan || state.base === 'sentence') { const p = planStage(), now = Object.assign({}, p ? p.st.words : state.words); now[w] = v; byHand(now); say('You turned a knob, so the plan was left: the sound now stays as the knobs say. Press "Make this sound" to return to the sentence.'); return; }
+  if (v > 0 && FP_GRAIN_WORDS.includes(w) && state.engine !== 'granular') { setEngine('granular'); say('"' + w + '" only means something for grains, so the particles are now grain streams.'); }
+  setWord(w, v); drawPlan();
+}
+// tabs of the bottom panel, folding, the two pictures, dark and light
+function showTab(name) {
+  state.tab = name;
+  for (const b of document.querySelectorAll('#panelTabs [role=tab]')) b.setAttribute('aria-selected', b.dataset.tab === name);
+  for (const q of document.querySelectorAll('.tabpanel')) q.classList.toggle('hidden', q.dataset.panel !== name);
+  $('panel').classList.remove('folded'); $('fold').textContent = 'Fold'; $('fold').setAttribute('aria-expanded', 'true');
+  if (name === 'time') drawLane();
+}
+for (const b of document.querySelectorAll('#panelTabs [role=tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
+$('fold').addEventListener('click', () => { const f = $('panel').classList.toggle('folded'); $('fold').textContent = f ? 'Unfold' : 'Fold'; $('fold').setAttribute('aria-expanded', String(!f)); });
+function setView(v) { state.view = v; $('viewCloud').checked = v === 'cloud'; $('viewTraj').checked = v !== 'cloud'; $('stageTitle').textContent = state.mode === '2006' ? 'Frequency of every particle over time, brighter when louder' : v === 'cloud' ? 'The cloud: up is frequency, left to right is the charge (stereo position), size is level, colour is the word acting' : 'Frequency of every particle over time, brighter when louder'; clearStage(); }
+$('viewCloud').addEventListener('change', () => setView('cloud')); $('viewTraj').addEventListener('change', () => setView('trajectories'));
+$('theme').addEventListener('click', () => { const light = document.documentElement.getAttribute('data-theme') !== 'light'; document.documentElement.setAttribute('data-theme', light ? 'light' : 'dark'); $('theme').textContent = light ? 'Dark' : 'Light'; clearStage(); });
+$('onlyAsked').addEventListener('change', () => applyFilter());
+function applyFilter() {                    // optionally show only the rules that can act now
+  const on = $('onlyAsked').checked && state.mode === 'words', rules = activeRules(), lis = document.querySelectorAll('#rules li');
+  for (let i = 0; i < lis.length; i++) { const r = rules[i]; lis[i].classList.toggle('hidden', !!(on && r && (r.word === 'shape' ? state.smode !== 'finite' : !(state.words[r.word] > 0)))); }
+}
+// the time lane: the five time conditions along the duration, and under them every rule that reads time, drawn where it is active
+const TMF = { 'time.start': t => fpClamp(1 - t / 0.08, 0, 1), 'time.early': t => fpTri(t, -0.5, 0, 0.5), 'time.middle': t => fpTri(t, 0, 0.5, 1), 'time.late': t => fpTri(t, 0.5, 1, 1.5), 'time.end': t => fpClamp((t - 0.8) / 0.2, 0, 1) };
+function drawLane() {
+  const sv = $('lane'); if (!sv) return;
+  const area = (f, y, h) => { let d = 'M0 ' + (y + h); for (let k = 0; k <= 50; k++) d += ' L' + (k * 20) + ' ' + (y + h - h * f(k / 50)).toFixed(1); return d + ' L1000 ' + (y + h) + ' Z'; };
+  const timed = activeRules().filter(r => r.ante.some(k => k in TMF));
+  let h = '<line class="ax" x1="0" y1="50" x2="1000" y2="50"/>';
+  for (const k in TMF) h += '<path class="mf" d="' + area(TMF[k], 8, 42) + '"/>';
+  for (const [x, s, anchor] of [[4, 'start', 'start'], [150, 'early', 'middle'], [500, 'middle', 'middle'], [850, 'late', 'middle'], [996, 'end', 'end']]) h += '<text x="' + x + '" y="64" text-anchor="' + anchor + '">' + s + '</text>';
+  timed.forEach((r, i) => { const y = 74 + i * 15, f = t => r.ante.filter(k => k in TMF).reduce((a, k) => a * TMF[k](t), 1); h += '<path class="rl" style="--wc:' + (WORD_COL[r.word] || '#999') + '" d="' + area(f, y, 10) + '"/><text x="4" y="' + (y + 9) + '">' + r.id + ' ' + r.word + '</text>'; });
+  if (!timed.length) h += '<text x="4" y="84">No rule of this base reads time. A sentence such as "slowly turns metallic" makes the model write some.</text>';
+  const H = 78 + Math.max(1, timed.length) * 15;
+  h += '<line class="ph" id="ph" x1="0" y1="4" x2="0" y2="' + (H - 4) + '"/>';
+  sv.setAttribute('viewBox', '0 0 1000 ' + H); sv.innerHTML = h;
+}
+function setWord(w, v) { state.words[w] = v; $('w_' + w).value = v; $('w_' + w + 'O').textContent = v.toFixed(2); drawKnob(w); setReach(w, 0); applyFilter(); send({ type: 'word', name: w, value: v }); }
+for (const [name, set] of PRESETS) {
+  const b = document.createElement('button'); b.textContent = name;
+  b.addEventListener('click', () => { if (!FP_GRAIN_WORDS.some(w => set[w] > 0)) setEngine('additive'); byHand(set); say('The knobs were set to: ' + name + '.'); play(); });
+  $('presets').appendChild(b);
+}
+for (const k of Object.keys(FIS)) { const o = document.createElement('option'); o.value = k; o.textContent = k + '.fis'; $('fisSel').appendChild(o); }
+$('fisSel').addEventListener('change', e => setFis(e.target.value));
+function setFis(k) { state.fis = k; $('fisNote').textContent = FIS_NOTES[k] || ''; send({ type: 'fis', text: FIS[k] }); if (state.mode === '2006') buildRules(); }
+
+// ---------- rules list
+let fills = [];
+function buildRules() {
+  const ul = $('rules'); ul.innerHTML = ''; fills = [];
+  if (state.mode === 'words') {
+    const editable = state.base === 'sentence' && state.sentRules.length > 0 && !state.plan;      // rules compiled from a plan are read and switched, not rewritten here
+    activeRules().forEach((r, idx) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="fill"></span><input type="checkbox" id="r_${r.id}" aria-label="Rule ${r.id} on" ${state.rules[r.id] === false ? '' : 'checked'}><span class="id">${r.id}</span><span class="txt"></span><span class="gain" id="g_${r.id}" title="strength of this rule"></span>`;
+      li.querySelector('.txt').textContent = fpRuleText(r, state.plan ? state.plan.stages.map(x => x.name) : null);
+      li.style.setProperty('--wc', WORD_COL[r.word] || ''); li.dataset.word = r.word;
+      for (const ev of ['mouseenter', 'focusin']) li.addEventListener(ev, () => { state.hl = idx; }); for (const ev of ['mouseleave', 'focusout']) li.addEventListener(ev, () => { state.hl = -1; });
+      const ge = li.querySelector('.gain'); ge.setAttribute('role', 'slider'); ge.setAttribute('tabindex', '0'); ge.setAttribute('aria-label', 'Strength of rule ' + r.id); ge.title = 'Strength: drag up or down, double click to reset';
+      dragValue(ge, () => state.gains[r.id] || 1, v => setGain(r.id, Math.max(FP_GAIN_MIN, Math.min(FP_GAIN_MAX, v))), { move: (v0, dy, fine) => v0 * Math.pow(2, dy / (fine ? 240 : 60)), step: (v, s, fine) => v * Math.pow(fine ? 1.02 : 1.1, s), reset: 1, min: FP_GAIN_MIN, max: FP_GAIN_MAX });
+      if (!editable && FP_PHASE4_RULES.includes(r.id)) {  }
+      li.classList.toggle('off', state.rules[r.id] === false);
+      li.querySelector('input').addEventListener('change', e => { state.rules[r.id] = e.target.checked; li.classList.toggle('off', !e.target.checked); send({ type: 'rule', id: r.id, on: e.target.checked }); });
+      if (editable) {               // the same menus the language model chose from
+        const ed = document.createElement('div'); ed.className = 'edit';
+        const sel = (label, opts, val) => { const s = document.createElement('select'); s.setAttribute('aria-label', label + ' of rule ' + r.id); for (const o of opts) { const op = document.createElement('option'); op.value = o; op.textContent = o || '(no second condition)'; s.appendChild(op); } s.value = val; ed.appendChild(s); return s; };
+        const conds = Object.keys(FP_CONDS);
+        const sw = sel('word', FP_WORDS.concat(['shape']), r.word), s1 = sel('condition', conds, r.ante[0]), s2 = sel('second condition', [''].concat(conds), r.ante[1] || ''), se = sel('effect', Object.keys(FP_EFFECTS), r.effect);
+        const del = document.createElement('button'); del.textContent = 'remove'; del.setAttribute('aria-label', 'Remove rule ' + r.id); ed.appendChild(del);
+        const change = () => { const nr = fpMakeRule({ for: sw.value, if: [s1.value, s2.value].filter(Boolean), then: se.value }, r.id); if (nr) { state.sentRules[idx] = nr; pushRules(); buildRules(); } };
+        for (const s of [sw, s1, s2, se]) s.addEventListener('change', change);
+        del.addEventListener('click', () => { state.sentRules.splice(idx, 1); renumber(); if (!state.sentRules.length) setBase('hand'); else { pushRules(); buildRules(); } });
+        li.appendChild(ed);
+      }
+      ul.appendChild(li); fills.push(li.querySelector('.fill'));
+    });
+    for (const r of activeRules()) showGain(r.id);
+    applyFilter(); drawLane();
+    $('nHand').textContent = FP_RULES.length; $('nSent').textContent = state.sentRules.length;
+    $('baseSent').disabled = !state.sentRules.length; $('baseHand').checked = state.base === 'hand'; $('baseSent').checked = state.base === 'sentence';
+    $('addRule').classList.toggle('hidden', state.base !== 'sentence');
+  } else {
+    const sys = parseFis(FIS[state.fis]);
+    sys.rules.forEach((_, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="fill"></span><span class="id">${i + 1}</span><span class="txt"></span>`;
+      li.querySelector('.txt').textContent = fisRuleText(sys, i);
+      ul.appendChild(li); fills.push(li.querySelector('.fill'));
+    });
+  }
+}
+
+// ---------- rule bases: the one written by hand, and the one written from a sentence
+function renumber() {                // ids L1, L2, ... follow the order of the list; switches and strengths follow their rules
+  const on = {}, g = {};
+  state.sentRules = state.sentRules.map((r, i) => { const id = 'L' + (i + 1); if (state.rules[r.id] === false) on[id] = false; g[id] = state.gains[r.id] || 1; return Object.assign({}, r, { id }); });
+  state.rules = on; state.gains = g;
+}
+function pushRules() {               // the engine starts a new rule base with every switch on and every strength at 1, so say again what differs
+  const rules = state.base === 'sentence' && state.sentRules.length ? state.sentRules : null;
+  send({ type: 'rules', rules });
+  for (const r of activeRules()) { if (state.gains[r.id] === undefined) state.gains[r.id] = 1; if (state.rules[r.id] === false) send({ type: 'rule', id: r.id, on: false }); if (state.gains[r.id] !== 1) send({ type: 'gain', id: r.id, value: state.gains[r.id] }); }
+}
+function setBase(b, rules) {
+  if (rules) state.sentRules = rules;
+  state.base = b === 'sentence' && state.sentRules.length ? 'sentence' : 'hand';
+  state.rules = {}; state.gains = {}; for (const r of activeRules()) state.gains[r.id] = 1;
+  pushRules(); if (state.mode === 'words') buildRules();
+}
+$('baseHand').addEventListener('change', () => setBase('hand'));
+$('baseSent').addEventListener('change', () => setBase('sentence'));
+$('addRule').addEventListener('click', () => {
+  const w = FP_WORDS.find(x => state.words[x] > 0) || 'hollow';
+  state.sentRules.push(fpMakeRule({ for: w, if: ['register.high'], then: 'fade' }, 'L' + (state.sentRules.length + 1))); renumber(); pushRules(); buildRules();
+});
+$('restartTime').addEventListener('click', () => send({ type: 'restart' }));
+function setSoundMode(m) {
+  state.smode = m; $('modeLoop').checked = m !== 'finite'; $('modeFinite').checked = m === 'finite'; $('spanLabel').textContent = m === 'finite' ? 'duration' : 'loop length';
+  send({ type: 'set', target: 'words', key: 'mode', value: m });
+}
+$('modeLoop').addEventListener('change', () => setSoundMode('loop'));
+$('modeFinite').addEventListener('change', () => setSoundMode('finite'));
+const ENG_HINT = { additive: 'Each particle is a continuous sine. The words grainy, sparse and scattered need grain streams and do nothing here.', granular: 'Each particle is a stream of grains of its own sine (Hann windows). Long, dense, regular grains give back the additive sound; the same rules act on both engines.' };
+function setEngine(e) {
+  state.engine = e === 'granular' ? 'granular' : 'additive'; const gr = state.engine === 'granular';
+  $('engAdd').checked = !gr; $('engGran').checked = gr; $('grainCtl').classList.toggle('hidden', !gr); $('engHint').textContent = ENG_HINT[state.engine];
+  for (const w of FP_GRAIN_WORDS) { const el = $('w_' + w); if (el) { el.closest('.knob').style.opacity = gr ? 1 : 0.45; el.closest('.knob').title = gr ? '' : 'For grain streams: turning this knob switches to them'; } }
+  send({ type: 'set', target: 'words', key: 'engine', value: state.engine });
+}
+$('engAdd').addEventListener('change', () => setEngine('additive'));
+$('engGran').addEventListener('change', () => setEngine('granular'));
+function setSpan(sec) { $('wTimeSpan').value = spanV(sec); $('wTimeSpan').dispatchEvent(new Event('input')); }
+
+// ---------- the language model (phase 4, WP-E). It fills in a form; flSchema() is the form.
+const WEBLLM_URL = 'https://esm.run/@mlc-ai/web-llm@0.2.85';
+const MODEL_PREF = ['Qwen2.5-1.5B-Instruct-q4f16_1-MLC', 'Llama-3.2-1B-Instruct-q4f16_1-MLC', 'SmolLM2-1.7B-Instruct-q4f16_1-MLC', 'Phi-3.5-mini-instruct-q4f16_1-MLC'];
+let webllm = null, llm = null, llmName = '', lastTalk = null, busy = false;
+const say = (s, warn) => { $('llmStatus').textContent = s; $('llmStatus').classList.toggle('warn', !!warn); for (const m of document.querySelectorAll('.mirror')) m.textContent = s; };
+async function listModels() {
+  if (!webllm) webllm = await import(WEBLLM_URL);
+  const list = webllm.prebuiltAppConfig.model_list.filter(m => /instruct|chat|-it-/i.test(m.model_id) && !/embed|vision/i.test(m.model_id) && /q4f16/.test(m.model_id) && (m.vram_required_MB || 0) < 4500)
+    .sort((a, b) => (a.vram_required_MB || 0) - (b.vram_required_MB || 0));
+  const sel = $('modelSel'); sel.textContent = '';
+  for (const m of list) { const o = document.createElement('option'); o.value = m.model_id; o.textContent = m.model_id.replace(/-MLC$/, '') + (m.vram_required_MB ? '  (' + Math.round(m.vram_required_MB) + ' MB)' : ''); sel.appendChild(o); }
+  const pref = MODEL_PREF.find(id => list.some(m => m.model_id === id)); if (pref) sel.value = pref;
+  return list.length;
+}
+async function loadModel() {
+  if (busy) return; busy = true; $('loadModel').disabled = true;
+  try {
+    if (!navigator.gpu) throw new Error('this browser has no WebGPU, so no language model can run here. Everything else on the page works without it.');
+    if (!$('modelSel').value) { say('Reading the list of models...'); const n = await listModels(); if (!n) throw new Error('the library lists no small model.'); }
+    const id = $('modelSel').value; say('Loading ' + id + '...');
+    if (llm && llm.unload) { try { await llm.unload(); } catch (e) {} }
+    llm = await webllm.CreateMLCEngine(id, { initProgressCallback: p => say(p.text || ('Loading ' + id + '...')) }, /* the request is about 4,300 tokens; the default window is 4,096 */ { context_window_size: 8192 }); llmName = id;
+    $('readModel').disabled = false; $('readModel').checked = true; say('Loaded ' + id + '. From now on it reads the sentence. You can go back to the word list in the Language model tab.');
+  } catch (err) { console.error(err); llm = null; let gpu = ''; try { const ad = navigator.gpu && await navigator.gpu.requestAdapter(); gpu = ad ? ' [graphics: ' + ((ad.info && (ad.info.vendor + ' ' + ad.info.architecture)) || 'yes') + ', f16 ' + ad.features.has('shader-f16') + ']' : ' [no graphics adapter]'; } catch (e) {} say('The language model was not loaded: ' + (err && err.name ? err.name + ', ' : '') + (err && err.message || err) + (location.protocol === 'file:' ? '\nIf the browser refuses because the page was opened from disk, run "python3 -m http.server" in this folder and open http://localhost:8000/.' : '')); }
+  busy = false; $('loadModel').disabled = false;
+}
+$('loadModel').addEventListener('click', loadModel);
+async function askModel(messages, free) {       // free: JSON without the schema, to see what the schema contributes
+  if (window.__llmMock) return window.__llmMock(messages, free);          // used by the offline check of this page
+  if (!llm) throw new Error('load a language model first.');
+  const r = await llm.chat.completions.create({ messages, temperature: 0.2, max_tokens: 900, response_format: free ? { type: 'json_object' } : { type: 'json_object', schema: JSON.stringify(flSchema()) } });
+  return r.choices[0].message.content;
+}
+function setPlan(plan) {             // the plan of stages in force, or none
+  state.plan = plan || null; send({ type: 'set', target: 'words', key: 'stages', value: plan ? plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })) : null });
+  $('planMeasure').disabled = $('planTune').disabled = !plan; $('planOut').textContent = ''; drawPlan();
+}
+const degreeWord = v => v >= 0.9 ? 'very ' : v >= 0.6 ? '' : 'somewhat ';
+function drawPlan() {                 // the plan as cards; without a plan, what the knobs ask for
+  const box = $('cards'), esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); let h = '', at = 0;
+  const wordsOf = o => FP_WORDS.filter(w => o[w] > 0).map(w => degreeWord(o[w]) + '<b style="--wc:' + WORD_COL[w] + '">' + w + '</b>').join(', ');
+  $('planBtns').classList.toggle('hidden', !state.plan);
+  if (state.plan) for (const [k, x] of state.plan.stages.entries()) { const a = at * state.plan.duration; at += x.share; const w = wordsOf(x.words);
+    h += '<div class="card"><div class="prog"></div><div class="t"><span>' + (k + 1) + '. ' + esc(x.name) + '</span><span>' + a.toFixed(0) + ' to ' + (at * state.plan.duration).toFixed(0) + ' s</span></div><div class="w">' + (k ? (x.arrive === 'abrupt' ? 'suddenly ' : 'gradually ') : '') + (x.loud === 'silent' ? 'falls silent' + (w ? ', still ' + w : '') : (w || 'plain') + (x.loud === 'soft' ? ', soft' : '')) + '</div></div>'; }
+  else { const w = wordsOf(state.words); h = '<div class="card on"><div class="t"><span>One state, no change in time</span></div><div class="w">' + (w || 'a plain harmonic tone') + '</div></div><p class="hint">Say "then", "slowly becomes" or "finally" in the sentence to get a plan with several stages.</p>'; }
+  box.innerHTML = h; stageShown = -1;
+  $('knobHint').textContent = state.plan ? 'The knobs follow the plan. Turn one to continue by hand.' : 'Drag a knob up or down.';
+}
+let stageShown = -1, nowAt = 0, nowAvg = [];
+function followPlan(s, t) {           // called at every frame: the stage we are in, and the rules acting most
+  const p = planStage(), cards = $('cards').children;
+  if (p) { if (p.k !== stageShown) { stageShown = p.k; for (let k = 0; k < cards.length; k++) cards[k].classList.toggle('on', k === p.k); for (const w of FP_WORDS) drawKnob(w); }
+    for (let k = 0; k < cards.length; k++) { const b = cards[k].querySelector('.prog'); if (b) b.style.width = (k < p.k ? 100 : k > p.k ? 0 : Math.min(100, 100 * (p.tm - p.from) / p.st.share)).toFixed(1) + '%'; } }
+  const rules = activeRules(); if (nowAvg.length !== rules.length) nowAvg = rules.map(() => 0);
+  for (let r = 0; r < rules.length; r++) nowAvg[r] += 0.06 * ((s.fire[r] || 0) - nowAvg[r]);
+  if (t - nowAt < 400) return; nowAt = t;
+  const top = rules.map((r, i) => [i, nowAvg[i]]).filter(x => x[1] > 0.02).sort((a, b) => b[1] - a[1]).slice(0, 5).sort((a, b) => a[0] - b[0]), ul = $('now');
+  const names = state.plan ? state.plan.stages.map(x => x.name) : null, key = top.map(x => rules[x[0]].id).join();
+  if (ul.dataset.key !== key || ul.dataset.base !== state.base + (names || '')) { ul.dataset.key = key; ul.dataset.base = state.base + (names || ''); ul.textContent = '';
+    for (const [i] of top) { const li = document.createElement('li'), f = document.createElement('i'), sp = document.createElement('span'); li.style.setProperty('--wc', WORD_COL[rules[i].word] || ''); sp.textContent = fpRuleText(rules[i], names); li.append(f, sp); ul.appendChild(li); }
+    if (!top.length) { const li = document.createElement('li'); li.textContent = 'No rule is acting: this is the plain harmonic tone.'; ul.appendChild(li); } }
+  else top.forEach((x, k) => { ul.children[k].firstChild.style.width = Math.round(100 * Math.min(1, x[1])) + '%'; });
+}
+function applyAnswer(parsed) {
+  setPlan(parsed.plan);
+  for (const w of FP_WORDS) setWord(w, parsed.words[w] || 0);
+  if (parsed.engine) setEngine(parsed.engine);
+  if (parsed.duration !== null) { setSoundMode(parsed.duration > 0 ? 'finite' : 'loop'); if (parsed.duration > 0) setSpan(parsed.duration); }
+  setBase('sentence', parsed.rules); send({ type: 'restart' });
+}
+async function talk(messages, lead) {
+  const t0 = performance.now(), answer = await askModel(messages), parsed = flParse(answer);
+  if (!parsed.ok) { say('The model gave no usable rule. ' + parsed.notes.join(' ') + '\nNothing was changed. The word list still works: choose it in the Language model tab.'); return; }
+  applyAnswer(parsed); lastTalk = { messages, answer, parsed, model: llmName || 'mock' }; $('revise').disabled = false;
+  say(lead + parsed.rules.length + ' rules written by ' + (llmName || 'the model') + ' in ' + ((performance.now() - t0) / 1000).toFixed(1) + ' s. Read them under "All rules".' + (parsed.notes.length ? '\n' + parsed.notes.join('\n') : ''));
+}
+// Sentences of the paper (r1, s07, s16, s08, s10)
+const EXAMPLES = ['I want a sound that starts chaotic, then calms down and then simply disappears', 'a hollow tone that slowly becomes metallic', 'it starts as an ordered flock and gradually falls apart into disorder', 'it begins pulsing and ends airy', 'a cloud of tiny grains, sparse and scattered'];
+function markExample(s) { for (const b of document.querySelectorAll('#examples button')) b.setAttribute('aria-pressed', String(b.textContent === s)); }
+for (const s of EXAMPLES) { const b = document.createElement('button'); b.textContent = s; b.setAttribute('aria-pressed', 'false'); b.addEventListener('click', () => { $('sentence').value = s; makeSound(); }); $('examples').appendChild(b); }
+for (const w of FP_WORDS) { const d = document.createElement('div'); d.style.setProperty('--wc', WORD_COL[w]); const b = document.createElement('b'); b.textContent = w; d.append(b, ': ' + FL_WORD_MEANS[w].replace(/^collective: /, '').replace(/^granular engine only: /, '(grains) ')); $('vocabList').appendChild(d); }
+async function play() { if (!running) await power(); }
+function readByList(s) {
+  const words = flWordsOnly(s), plan = flPlanRead(s), got = FP_WORDS.filter(w => words[w] > 0);
+  if (plan) {                     // a course in time: a plan of stages, and the hand-written rules stage by stage
+    const P = flPlanRules(plan); applyAnswer({ plan, words: P.words, engine: plan.engine, duration: plan.duration, rules: P.rules });
+    say('Read as ' + plan.stages.length + ' stages over ' + plan.duration + ' s. Is the plan below what the sentence says? Only the words the page knows were used.' + flPlanWarnings(plan).map(w => '\nWarning: ' + w).join('')); return true;
+  }
+  if (!got.length) {              // nothing understood: say so, change nothing, and offer the words
+    say('None of the words this page knows is in that sentence, so nothing was changed. It knows these (press one to hear it):\n', true);
+    for (const w of FP_WORDS) { const b = document.createElement('button'); b.textContent = w; b.addEventListener('click', () => { $('sentence').value = 'a very ' + w + ' sound'; makeSound(); }); $('llmStatus').appendChild(b); }
+    return false;
+  }
+  setPlan(null); setEngine(FP_GRAIN_WORDS.some(w => words[w] > 0) ? 'granular' : 'additive'); setSoundMode('loop'); setBase('hand'); for (const w of FP_WORDS) setWord(w, words[w]); drawPlan();
+  say('Read as: ' + got.map(w => degreeWord(words[w]) + w).join(', ') + '. The sentence describes one state, so the sound is endless. Only the words the page knows were used.'); return true;
+}
+async function makeSound() {
+  if (busy) return; const s = $('sentence').value.trim() || $('sentence').placeholder; busy = true; $('sentence').value = s; markExample(s); let ok = false;
+  try {
+    if ($('readModel').checked && (llm || window.__llmMock)) { say('The language model is writing the plan and the rules...'); const before = lastTalk; await talk(flMessages(s), ''); ok = lastTalk !== before; }
+    else ok = readByList(s);
+  } catch (err) { say('No rules were written: ' + (err && err.message || err), true); }
+  busy = false; if (ok) { await play(); send({ type: 'restart' }); }
+}
+$('writeRules').addEventListener('click', makeSound);
+$('sentence').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); makeSound(); } });
+$('allRules').addEventListener('click', () => { $('onlyAsked').checked = true; showTab('rules'); applyFilter(); $('panel').scrollIntoView({ block: 'start' }); });
+function planTable(r) {            // what the sound did in each stage, against what the plan asks there
+  const box = $('planOut'); box.textContent = ''; const p = document.createElement('div');
+  p.textContent = 'Average error ' + Math.round(100 * r.err) + ' % of the words\' ranges. ' + r.order.ok + ' of ' + r.order.n + ' changes between stages go the way the plan asks.' + (r.level.n ? ' Silent stage: ' + r.level.list.map(q => q.under.toFixed(0) + ' dB under the loudest').join(', ') + '.' : ''); box.appendChild(p);
+  const tb = document.createElement('table'), hr = tb.insertRow(); for (const h of ['stage', 'word', 'target', 'measured']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  r.stages.forEach((st, k) => { for (const w in st.words) { const q = tb.insertRow(); for (const c of [(k + 1) + '. ' + st.name, w + (st.words[w].asked > 0 ? '' : ' (not asked)'), st.words[w].target.toFixed(2), (+st.words[w].got).toFixed(2)]) q.insertCell().textContent = c; } }); box.appendChild(tb);
+  const n = document.createElement('p'); n.className = 'hint'; n.textContent = 'Each word has its own measure and its own units.'; box.appendChild(n);
+}
+const planCfg = () => { const c = currentCfg(false); return { seed: c.seed, pitch: c.pitch, particles: c.particles, rules: c.rules, words: c.words, gain: c.gain, ruleOn: c.ruleOn }; };
+$('planMeasure').addEventListener('click', () => { if (!state.plan) return; $('planOut').textContent = 'Rendering the whole sound and measuring it: a few seconds...'; setTimeout(() => planTable(ftStages(planCfg(), state.plan)), 30); });
+$('planTune').addEventListener('click', () => { if (!state.plan) return; $('planOut').textContent = 'Tuning: up to 30 renders. The page will not respond until it ends...'; setTimeout(() => { const c = planCfg(); delete c.gain; const t = ftTuneStages(c, state.plan, { maxEvals: 30 }); for (const id in t.gain) setGain(id, t.gain[id]); planTable(t.after); const p = document.createElement('div'); p.textContent = 'Tuned in ' + t.evals + ' renders: error ' + Math.round(100 * t.before.err) + ' % before, ' + Math.round(100 * t.after.err) + ' % after. Only strengths changed; no rule says anything different.'; $('planOut').prepend(p); }, 30); });
+function measuredNow() {           // how far each asked word got, by measurement, with the present rules and strengths
+  const cfg = currentCfg(true), none = {}; for (const w of FP_WORDS) none[w] = 0;
+  return flReached(cfg.words, ftMeasure(Object.assign({}, cfg, { words: none })), ftMeasure(cfg), FM_WORDS);
+}
+$('revise').addEventListener('click', async () => {
+  if (busy || !lastTalk) return; busy = true;
+  try {
+    say('Measuring the present rules...'); await new Promise(r => setTimeout(r, 0));
+    const reached = measuredNow(), fb = flFeedback(reached), lead = 'Before the revision: ' + Object.keys(reached).map(w => w + ' ' + (Number.isFinite(reached[w]) ? Math.round(100 * reached[w]) + ' %' : 'n/a')).join(', ') + ' of what was asked. ';
+    await talk(lastTalk.messages.concat([{ role: 'assistant', content: lastTalk.answer }, { role: 'user', content: fb }]), lead);
+  } catch (err) { say('No revision: ' + (err && err.message || err)); }
+  busy = false;
+});
+
+// ---------- benchmark: the sentences of bench.js through the loaded model, every answer measured (see run_bench.js report)
+$('bench').addEventListener('click', async () => {
+  if (busy) return;
+  if (!llm && !window.__llmMock) { await loadModel(); if (!llm) return; }
+  if (!llm && !window.__llmMock) { say('Load a language model first. The benchmark sends ' + FB_SENTENCES.length + ' sentences to it twice (with and without the schema) and measures every answer; it takes several minutes.'); return; }
+  busy = true; const rows = [], pause = () => new Promise(r => setTimeout(r, 0));
+  try {
+    for (let i = 0; i < FB_SENTENCES.length; i++) {
+      const s = FB_SENTENCES[i], row = { id: s.id, say: s.say };
+      for (const mode of ['schema', 'free']) {
+        say('Benchmark ' + (i + 1) + ' of ' + FB_SENTENCES.length + ': asking, ' + (mode === 'free' ? 'without' : 'with') + ' the schema...'); await pause();
+        const t0 = performance.now(); let text = '', error = null;
+        try { text = String(await askModel(flMessages(s.say), mode === 'free')); } catch (e) { error = String(e && e.message || e); }
+        const ms = performance.now() - t0; let json = false, written = 0;
+        try { const o = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); json = true; written = Array.isArray(o.rules) ? o.rules.length : 0; } catch (e) {}
+        const p = flParse(text);
+        row[mode] = { ms, json, ok: p.ok, written, kept: p.rules.length, dropped: Math.max(0, written - p.rules.length), notes: p.notes, error, answer: text.slice(0, 4000) };
+        if (mode === 'schema' && p.ok) { say('Benchmark ' + (i + 1) + ' of ' + FB_SENTENCES.length + ': measuring the answer...'); await pause();
+          row.eval = Object.assign({ answer: { engine: p.engine, duration: p.duration, words: p.words, nRules: p.rules.length } }, fbEvaluate(s, { engine: p.engine || 'additive', duration: p.duration, words: p.words, rules: p.rules, stages: p.stages })); if (p.plan) { const sr = ftStages({ seed: 11, rules: p.rules, words: p.words }, p.plan); row.plan = p.plan; row.planText = flPlanText(p.plan); row.stageEval = { err: sr.err, order: { ok: sr.order.ok, n: sr.order.n }, check: { ok: sr.check.ok, n: sr.check.n }, level: { ok: sr.level.ok, n: sr.level.n } }; } }
+      }
+      rows.push(row);
+      if (rows.length === 2 && rows.every(q => q.schema.error && q.free.error)) throw new Error('the model gives no answers: ' + row.schema.error);
+    }
+    const name = 'bench_' + (llmName || 'mock').replace(/[^A-Za-z0-9._-]/g, '_') + '.json';
+    download(name, new Blob([JSON.stringify({ model: llmName || 'mock', library: WEBLLM_URL, when: new Date().toISOString(), rows })], { type: 'application/json' })); window.lastBench = rows;
+    say('Benchmark done: saved ' + name + '. Put it in web/results/ and run: node run_bench.js report results/' + name);
+  } catch (err) { say('Benchmark stopped: ' + (err && err.message || err)); }
+  busy = false;
+});
+
+// ---------- strengths, tuning, saving (phase 4)
+function showGain(id) { const el = $('g_' + id); if (!el) return; const v = state.gains[id]; el.textContent = '\u00d7' + v.toFixed(2); el.classList.toggle('moved', Math.abs(v - 1) > 0.005); el.setAttribute('aria-valuenow', v.toFixed(2)); }
+function setGain(id, v) { state.gains[id] = v; send({ type: 'gain', id, value: v }); showGain(id); }
+function currentCfg(hold) {      // hold: measure rules that read time at the END of the time span (tuning, revising)
+  const rules = activeRules(), usesTime = rules.some(r => r.word !== 'shape' && r.ante.some(k => k.startsWith('time.')));
+  return { rules: rules === FP_RULES ? undefined : rules, mode: state.smode || 'loop', engine: state.engine || 'additive', grainMs: grainMsOf(+$('grainMs').value), grainRate: grainRateOf(+$('grainRate').value), timeSpan: spanS(+$('wTimeSpan').value), timeHold: hold && (usesTime || state.smode === 'finite') ? 1 : -1, usesTime, sr: 48000, seed: 1, pitch: pitchHz(+$('pitch').value), particles: +$('particles').value, level: +$('level').value, stages: state.plan ? state.plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })) : undefined, pulseRate: +$('pulseRate').value, radius: +$('radius').value, cruise: +$('cruise').value, vibRate: +$('vibRate').value,
+    words: Object.assign({}, state.words), ruleOn: Object.assign({}, state.rules), gain: Object.assign({}, state.gains) };
+}
+const fmt = v => Number.isFinite(v) ? (Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2)) : 'n/a';
+function showReport(rep) {
+  const box = $('tuneOut'); box.textContent = '';
+  const p = document.createElement('div'); p.textContent = rep.evals + ' renders in ' + (rep.ms / 1000).toFixed(1) + ' s. Distance to the words ' + rep.loss0.toFixed(4) + ' before, ' + rep.loss1.toFixed(4) + ' after.'; box.appendChild(p);
+  const tb = document.createElement('table'), hr = tb.insertRow();
+  for (const h of ['word', 'asked', 'measure', 'target', 'before', 'after']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  for (const w of rep.asked) { const r = tb.insertRow(); for (const c of [w, rep.words[w].toFixed(2), FM_WORDS[w].tune, fmt(rep.target[w]), fmt(rep.before[w]), fmt(rep.after[w])]) r.insertCell().textContent = c; }
+  box.appendChild(tb);
+  for (const w of rep.asked) setReach(w, (rep.after[w] - rep.plain[w]) / ((FM_WORDS[w].full - rep.plain[w]) || 1));
+  if (rep.notReached.length) { const d = document.createElement('div'); d.className = 'warn'; d.textContent = 'Not reached: ' + rep.notReached.join(', ') + '. No setting of the strengths gets there: either the words ask for opposite things, or a rule is missing and has to be written.'; box.appendChild(d); }
+  if (rep.atBound.length) { const d = document.createElement('div'); d.textContent = 'At a bound: ' + rep.atBound.join(', ') + '.'; box.appendChild(d); }
+}
+let tuning = false;
+$('tune').addEventListener('click', async () => {
+  if (tuning) return;
+  const cfg = currentCfg(true);
+  if (!FP_WORDS.some(w => cfg.words[w] > 0)) { $('tuneOut').textContent = 'Ask for at least one word first.'; return; }
+  tuning = true; $('tune').disabled = true;
+  try {
+    const it = ftTuneSteps(cfg, { maxEvals: 90 }); let r = it.next();
+    while (!r.done) { $('tuneOut').textContent = 'render ' + r.value.evals + ', distance to the words ' + r.value.loss.toFixed(4); await new Promise(res => setTimeout(res, 0)); r = it.next(); }
+    for (const id of r.value.free) setGain(id, r.value.gain[id]);
+    showReport(r.value); window.lastTune = r.value;
+    if (cfg.timeHold >= 0) { const d = document.createElement('div'); d.textContent = 'Time was held at its end while measuring, and the shape rules were left out: the tuning sees the timbre the sound arrives at, not its course.'; $('tuneOut').appendChild(d); }
+  } catch (err) { $('tuneOut').textContent = 'Tuning stopped: ' + err.message; }
+  tuning = false; $('tune').disabled = false;
+});
+$('course').addEventListener('click', async () => {          // one pass of time in 9 s, measured in thirds, against what the rules themselves say
+  const cfg = currentCfg(false), asked = FP_WORDS.filter(w => cfg.words[w] > 0), box = $('tuneOut');
+  if (!asked.length) { box.textContent = 'Ask for at least one word first.'; return; }
+  box.textContent = 'Rendering one pass of time and measuring it in thirds...'; await new Promise(r => setTimeout(r, 0));
+  const cr = ftCourse(cfg), claim = ftCourseClaim(activeRules()), none = {}; for (const w of FP_WORDS) none[w] = 0;
+  const plain = ftMeasure(Object.assign({}, cfg, { words: none, timeHold: 1 }));
+  box.textContent = ''; const tb = document.createElement('table'), hr = tb.insertRow();
+  for (const h of ['word', 'first third', 'middle', 'last third', 'the rules say', 'measured']) { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); }
+  for (const w of asked) { const v = cr[w], d = (v[2] - v[0]) / (Math.abs(FM_WORDS[w].full - plain[w]) || 1), dir = Math.abs(d) > 0.05 ? Math.sign(d) : 0, r = tb.insertRow(), say3 = x => x > 0 ? 'grows' : x < 0 ? 'recedes' : 'steady';
+    for (const c of [w, fmt(v[0]), fmt(v[1]), fmt(v[2]), claim[w] ? say3(claim[w]) : 'nothing about time', Number.isFinite(d) ? say3(dir) + (claim[w] ? (dir === claim[w] ? ' (agrees)' : ' (DISAGREES)') : '') : 'n/a']) r.insertCell().textContent = c; }
+  box.appendChild(tb); const note = document.createElement('div'); note.textContent = 'One pass of time rendered in 9 s without the shape rules. A change under 5 % of the word\'s range counts as steady.'; box.appendChild(note); window.lastCourse = cr;
+});
+$('resetGains').addEventListener('click', () => { for (const r of activeRules()) setGain(r.id, 1); $('tuneOut').textContent = 'All strengths back to 1.'; });
+function wavBlob(L, R, sr) {
+  const n = L.length, b = new ArrayBuffer(44 + n * 4), v = new DataView(b), str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 4, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 4, true);
+  for (let i = 0; i < n; i++) { v.setInt16(44 + i * 4, Math.max(-1, Math.min(1, L[i])) * 32767, true); v.setInt16(46 + i * 4, Math.max(-1, Math.min(1, R[i])) * 32767, true); }
+  return new Blob([b], { type: 'audio/wav' });
+}
+function download(name, blob) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+function traceDoc(cfg, o) {
+  const rnd = (rows, d) => rows.map(v => Array.from(v, x => +x.toFixed(d)));
+  return { made: new Date().toISOString(), note: 'Rendered off line from the settings below, with the mean firing of every rule and the state of every particle at each trace step.',
+    sentence: state.base === 'sentence' && lastTalk ? { text: $('sentence').value, model: lastTalk.model, answer: lastTalk.answer, notes: lastTalk.parsed.notes } : null,
+    settings: cfg, rules: activeRules().map(r => ({ id: r.id, text: fpRuleText(r), on: cfg.ruleOn[r.id] !== false, strength: cfg.gain[r.id] })),
+    trace: { stepsPerSecond: +o.trace.rate.toFixed(3), time: o.trace.t.map(x => +x.toFixed(4)), firing: rnd(o.trace.fire, 4), frequencyHz: rnd(o.trace.f, 2), amplitude: rnd(o.trace.a, 5), charge: rnd(o.trace.c, 3), band: rnd(o.trace.band, 3) } };
+}
+$('saveTrace').addEventListener('click', () => {
+  const cfg = currentCfg(), secs = +(cfg.mode === 'finite' ? cfg.timeSpan + 0.3 : cfg.usesTime ? 2 * cfg.timeSpan : 10).toFixed(2), o = fpRenderOffline(cfg, secs, { settle: 0 });
+  const name = 'fuzzy_particles_' + (FP_WORDS.filter(w => cfg.words[w] > 0).map(w => w + Math.round(cfg.words[w] * 100)).join('_') || 'plain');
+  download(name + '.wav', wavBlob(o.L, o.R, o.sr));
+  setTimeout(() => download(name + '_trace.json', new Blob([JSON.stringify(traceDoc(cfg, o))], { type: 'application/json' })), 300);
+  $('tuneOut').textContent = 'Saved ' + name + '.wav and ' + name + '_trace.json (' + secs + ' s, rendered off line from the present settings).';
+});
+
+// ---------- mode
+const BLURB = {
+  words: 'A synthesizer whose whole program is this list of rules. Each particle is one partial; the words are the only parameters. Nothing is filtered: every change in the sound is a rule moving particles.',
+  '2006': 'A port of the Pd patches from 2006, with the original rule bases. State in, next state out, once per step, for five sine particles coupled through their external influence.'
+};
+function setMode(m) {
+  state.mode = m; send({ type: 'mode', value: m });
+  
+  document.body.classList.toggle('mode2006', m === '2006'); if (m === '2006') showTab('rules'); setView(state.view || 'cloud');
+  $('cWords').classList.toggle('hidden', m !== 'words'); $('c2006').classList.toggle('hidden', m !== '2006'); $('tuneBox').classList.toggle('hidden', m !== 'words'); $('baseRow').classList.toggle('hidden', m !== 'words');
+  $('blurb').textContent = BLURB[m];
+  $('rulesTitle').textContent = m === 'words' ? 'Rules, with how strongly each fires now' : 'Original rules, with how strongly each fires now';
+  buildRules(); clearStage();
+}
+$('tabWords').addEventListener('click', () => setMode('words'));
+$('tab2006').addEventListener('click', () => setMode('2006'));
+
+// ---------- sound
+function resend() {
+  if (!(node && viaWorklet)) return;
+  const p = node.port;
+  p.postMessage({ type: 'fis', text: FIS[state.fis] });
+  p.postMessage({ type: 'mode', value: state.mode });
+  for (const w of FP_WORDS) p.postMessage({ type: 'word', name: w, value: state.words[w] });
+  p.postMessage({ type: 'set', target: 'words', key: 'engine', value: state.engine || 'additive' });
+  p.postMessage({ type: 'set', target: 'words', key: 'mode', value: state.smode || 'loop' });
+  p.postMessage({ type: 'set', target: 'words', key: 'stages', value: state.plan ? state.plan.stages.map(x => ({ name: x.name, share: x.share, arrive: x.arrive })) : null });
+  p.postMessage({ type: 'rules', rules: state.base === 'sentence' && state.sentRules.length ? state.sentRules : null });
+  for (const id in state.rules) p.postMessage({ type: 'rule', id, on: state.rules[id] });
+  for (const id in state.gains) p.postMessage({ type: 'gain', id, value: state.gains[id] });
+  binds.forEach(b => b());
+  p.postMessage({ type: 'set', target: '2006', key: 'loopTime', value: $('loopTime').checked ? 1 : 0 });
+}
+async function start() {
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  local.words.sr = ctx.sampleRate; local.old.sr = ctx.sampleRate;
+  try {
+    const src = $('core').textContent + `
+      class FpProc extends AudioWorkletProcessor {
+        constructor() { super(); this.eng = new FpEngine(sampleRate); this.n = 0; this.port.onmessage = e => this.eng.msg(e.data); }
+        process(i, o) { const L = o[0][0], R = o[0][1] || o[0][0]; this.eng.render(L, R); this.n += L.length;
+          if (this.n >= 1024) { this.n = 0; this.port.postMessage(this.eng.snapshot()); } return true; }
+      }
+      registerProcessor('fuzzy-particles', FpProc);`;
+    try { await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([src], { type: 'application/javascript' }))); }
+    catch (e1) { await ctx.audioWorklet.addModule('data:application/javascript;charset=utf-8,' + encodeURIComponent(src)); }   // a page opened from disk
+    node = new AudioWorkletNode(ctx, 'fuzzy-particles', { numberOfInputs: 0, outputChannelCount: [2] });
+    node.port.onmessage = e => { lastSnap = e.data; };
+    viaWorklet = true; resend();
+  } catch (err) { window.workletError = String(err);                // older browsers, or a frame that refuses worklets: run on the page
+    viaWorklet = false;
+    node = ctx.createScriptProcessor(2048, 0, 2);
+    node.onaudioprocess = e => { local.render(e.outputBuffer.getChannelData(0), e.outputBuffer.getChannelData(1)); lastSnap = local.snapshot(); };
+  }
+  node.connect(ctx.destination);
+  await ctx.resume(); running = true;
+}
+async function power() {
+  const b = $('power');
+  try {
+    if (!ctx) await start();
+    else if (running) { await ctx.suspend(); running = false; }
+    else { await ctx.resume(); running = true; }
+  } catch (err) { $('state').textContent = 'The browser refused to start the sound: ' + err.message; }
+  b.setAttribute('aria-pressed', running); b.textContent = running ? 'Stop sound' : 'Start sound';
+}
+$('power').addEventListener('click', power);
+
+// ---------- picture
+const cv = $('cv'), g = cv.getContext('2d');
+let W = 900, Hh = 440, xpos = 0, colors = [], gridCol = '', bgCol = '', inkCol = '';
+const FMIN = 20, FMAX = 16000;
+const yOf = f => Hh - 8 - (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * (Hh - 16);
+function readTheme() {
+  const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+  colors = [v('--p0'), v('--p1'), v('--p2'), v('--p3'), v('--p4')]; gridCol = v('--line'); bgCol = v('--panel'); inkCol = v('--muted');
+}
+function strip(x0, w) {
+  g.globalAlpha = 1; g.fillStyle = bgCol; g.fillRect(x0, 0, w, Hh);
+  g.fillStyle = gridCol;
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) g.fillRect(x0, Math.round(yOf(f)), w, 1);
+}
+function labels() {
+  g.globalAlpha = 1; g.fillStyle = inkCol; g.font = '11px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+  for (const f of [100, 1000, 10000]) g.fillText(f >= 1000 ? f / 1000 + ' kHz' : f + ' Hz', 6, yOf(f) - 3);
+}
+function drawCloud(s) {              // every particle as a dot; the screen fades slowly, so movement leaves a trail
+  g.globalAlpha = 0.26; g.fillStyle = bgCol; g.fillRect(0, 0, W, Hh);
+  g.globalAlpha = 0.55; g.fillStyle = gridCol; for (const f of [100, 1000, 10000]) g.fillRect(0, Math.round(yOf(f)), W, 1);
+  g.fillRect(Math.round(60 + (W - 84) / 2), 0, 1, Hh);
+  g.globalAlpha = 0.9; g.fillStyle = inkCol; g.font = '11px ' + getComputedStyle(document.documentElement).getPropertyValue('--mono');
+  for (const f of [100, 1000, 10000]) g.fillText(f >= 1000 ? f / 1000 + ' kHz' : f + ' Hz', 6, yOf(f) - 3);
+  g.fillText('left', 60, Hh - 6); g.fillText('right', W - 50, Hh - 6);
+  const rules = activeRules(), hw = state.hl >= 0 && rules[state.hl] ? rules[state.hl].word : null;
+  let amax = 1e-6; for (const a of s.a) if (a > amax) amax = a;
+  for (let i = 0; i < s.f.length; i++) {
+    const f = s.f[i], a = s.a[i]; if (!(f > FMIN) || a <= 1e-5) continue;
+    const db = 20 * Math.log10(a / amax), k = Math.max(0, Math.min(1, 1 + db / 48)), x = 60 + (0.5 + 0.5 * (s.c ? s.c[i] : 0)) * (W - 84), y = yOf(Math.min(f, FMAX)), rad = 1.8 + 8.5 * k;
+    const ri = s.dom ? s.dom[i] : -1, word = ri >= 0 && rules[ri] ? rules[ri].word : null, col = word ? (WORD_COL[word] || inkCol) : inkCol;
+    g.fillStyle = col;
+    if (s.band && s.band[i] > 0.02) { g.globalAlpha = 0.10; g.beginPath(); g.arc(x, y, rad * (1.6 + 3 * s.band[i]), 0, 6.2832); g.fill(); }      // a particle that is partly noise has a halo
+    g.globalAlpha = 0.25 + 0.75 * k; g.beginPath(); g.arc(x, y, rad, 0, 6.2832); g.fill();
+    if (s.vx && (s.vx[i] !== 0 || s.vy[i] !== 0)) { g.globalAlpha = 0.8; g.strokeStyle = col; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x, y); g.lineTo(x + s.vy[i] * 400, y - s.vx[i] * 400); g.stroke(); }     // where it is heading: a line along its velocity
+    if (hw && word === hw) { g.globalAlpha = 1; g.strokeStyle = inkCol; g.lineWidth = 1.2; g.beginPath(); g.arc(x, y, rad + 3, 0, 6.2832); g.stroke(); }
+  }
+  if (s.moving) { g.globalAlpha = 0.9; g.fillStyle = bgCol; const lb = 'order ' + (s.psi || 0).toFixed(2) + ' (1 = one flock)', lw = g.measureText(lb).width; g.fillRect(W - lw - 14, 6, lw + 8, 18); g.fillStyle = inkCol; g.fillText(lb, W - lw - 10, 19); }
+  g.globalAlpha = 1;
+}
+function clearStage() { readTheme(); strip(0, W); labels(); xpos = 60; }
+function resize() {
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  W = Math.max(300, Math.round(r.width)); Hh = Math.round(r.height);
+  cv.width = W * d; cv.height = Hh * d; g.setTransform(d, 0, 0, d, 0, 0); clearStage();
+}
+window.addEventListener('resize', resize);
+const dummyL = new Float32Array(800), dummyR = new Float32Array(800);
+function frame() {
+  if (!running) { local.render(dummyL, dummyR); lastSnap = local.snapshot(); }
+  const s = lastSnap;
+  if (s && s.mode === state.mode) {
+    let lvl = 0; if (running) for (const a of s.a) lvl += a; $('meter').firstElementChild.style.width = Math.min(100, Math.round(lvl * 170)) + '%';
+    if (state.tab === 'time' && s.mode === 'words') { const ph = $('ph'); if (ph) { const x = (1000 * (s.tm || 0)).toFixed(1); ph.setAttribute('x1', x); ph.setAttribute('x2', x); } }
+    if (state.view === 'cloud' && s.mode === 'words') drawCloud(s); else {
+    const step = 1.5;
+    if (xpos + step >= W) { xpos = 0; }
+    strip(xpos, step + 14);
+    if (xpos < 70) labels();
+    let amax = 1e-6; for (const a of s.a) if (a > amax) amax = a;
+    for (let i = 0; i < s.f.length; i++) {
+      const f = s.f[i], a = s.a[i]; if (!(f > FMIN) || a <= 1e-5) continue;
+      const db = 20 * Math.log10(a / amax);
+      g.globalAlpha = Math.max(0.06, Math.min(1, 1 + db / 50));
+      g.fillStyle = colors[s.g[i] % colors.length];
+      g.fillRect(xpos, yOf(Math.min(f, FMAX)) - 1, step + 0.5, 2.2);
+    }
+    xpos += step; }
+    for (let r = 0; r < fills.length; r++) if (fills[r]) fills[r].style.width = Math.round(Math.min(1, (s.fire[r] || 0)) * 100) + '%';
+    if (s.mode === '2006' && s.state) {
+      $('clock').textContent = 'time ' + s.time.toFixed(2);
+      $('state').textContent = s.state.f.map((f, k) => `p${k + 1} f ${s.f[k].toFixed(0).padStart(4)} Hz  i ${s.state.i[k].toFixed(2)}  c ${s.state.c[k] >= 0 ? '+' : ''}${s.state.c[k].toFixed(2)}`).join('   |   ');
+    } else {
+      const dur = spanS(+$('wTimeSpan').value); followPlan(s, performance.now());
+      $('clock').textContent = s.ended ? 'the sound is over' : state.smode === 'finite' ? ((s.tm || 0) * dur).toFixed(0) + ' of ' + dur.toFixed(0) + ' s' : s.f.length + ' particles';
+      const act = FP_WORDS.filter(w => shownDegree(w) > 0).map(w => degreeWord(shownDegree(w)) + w);
+      $('state').textContent = act.length ? 'now asking for: ' + act.join(', ') : 'asking for nothing: a plain harmonic tone. Move a word.';
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+setFis('parttime2'); setMode('words'); setEngine('additive'); for (const w of FP_WORDS) drawKnob(w); drawPlan(); resize(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>
